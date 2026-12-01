@@ -264,13 +264,13 @@ dependencies = [
 
 [[package]]
 name = "listener-memory"
-version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=405fe7a53af72ea5f7cd32575b6198c558aec80a#405fe7a53af72ea5f7cd32575b6198c558aec80a"
+version = "0.2.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=c7a5e6d658a1ac3c9f8e9b07171f458730883d36#c7a5e6d658a1ac3c9f8e9b07171f458730883d36"
 dependencies = [
  "datom-codec",
  "ethos-zero 30.0.1",
  "listener-library",
- "memory",
+ "matrix",
  "meta-signal-listener",
  "rkyv",
  "signal-listener",
@@ -284,7 +284,7 @@ dependencies = [
  "futures-util",
  "listener-library",
  "listener-memory",
- "memory",
+ "matrix",
  "meta-signal-listener",
  "nexus",
  "rkyv",
@@ -301,20 +301,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f9f8bd3e56ce4dfc153cf470fffbfa98c7620958b312ca5c3a4b8d5181fd13c6"
 
 [[package]]
-name = "memchr"
-version = "2.8.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
-
-[[package]]
-name = "memory"
+name = "matrix"
 version = "0.2.0"
-source = "git+https://github.com/LiGoldragon/memory?rev=e78519c2fc8f213246328bf28f9e38f9a216f76e#e78519c2fc8f213246328bf28f9e38f9a216f76e"
+source = "git+https://github.com/LiGoldragon/matrix.git?rev=403422674d4dfe6e1f5a20a5b1f327dd3ea53535#403422674d4dfe6e1f5a20a5b1f327dd3ea53535"
 dependencies = [
  "redb",
  "rkyv",
  "thiserror",
 ]
+
+[[package]]
+name = "memchr"
+version = "2.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cf8baf1c55e62ffcace7a9f06f4bd9cd3f0c4beb022d3b367256b91b87513d98"
 
 [[package]]
 name = "meta-signal-listener"

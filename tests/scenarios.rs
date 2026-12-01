@@ -569,27 +569,27 @@ fn restart_returns_only_the_accepted_work_plan_and_normalizes_recording() {
 fn kernel_rollback_and_schema_mismatch_are_real_persistence_boundaries() {
     let directory = TempDir::new().unwrap();
     let path = directory.path().join("kernel.redb");
-    let table: memory::Table<&str, Text> = memory::Table::new("fixture");
-    let kernel = memory::Memory::open_with_schema(
+    let table: matrix::Table<&str, Text> = matrix::Table::new("fixture");
+    let kernel = matrix::Matrix::open_with_schema(
         &path,
-        &memory::Schema {
-            version: memory::SchemaVersion::new(1),
+        &matrix::Schema {
+            version: matrix::SchemaVersion::new(1),
         },
     )
     .unwrap();
     kernel
         .write(|transaction| table.insert(transaction, "value", &Text("committed".into())))
         .unwrap();
-    let failed: memory::Result<()> = kernel.write(|transaction| {
+    let failed: matrix::Result<()> = kernel.write(|transaction| {
         table.insert(transaction, "value", &Text("aborted".into()))?;
         Err(std::io::Error::other("fixture rollback").into())
     });
     assert!(failed.is_err());
     drop(kernel);
-    let kernel = memory::Memory::open_with_schema(
+    let kernel = matrix::Matrix::open_with_schema(
         &path,
-        &memory::Schema {
-            version: memory::SchemaVersion::new(1),
+        &matrix::Schema {
+            version: matrix::SchemaVersion::new(1),
         },
     )
     .unwrap();
@@ -601,10 +601,10 @@ fn kernel_rollback_and_schema_mismatch_are_real_persistence_boundaries() {
     );
     drop(kernel);
     assert!(
-        memory::Memory::open_with_schema(
+        matrix::Matrix::open_with_schema(
             &path,
-            &memory::Schema {
-                version: memory::SchemaVersion::new(2)
+            &matrix::Schema {
+                version: matrix::SchemaVersion::new(2)
             }
         )
         .is_err()
