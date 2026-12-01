@@ -1,6 +1,6 @@
 {
   description = "Independent Listener contract and fresh Memory scenarios";
-  inputs.base.url = "github:LiGoldragon/build-base";
+  inputs.base.url = "github:LiGoldragon/build-base/a42f7c54f79c5336d3e598d052969497b96455b9";
   outputs = { self, base }: base.lib.workspaceOutputs {
     cargoNix = ./Cargo.nix;
     memberChecks = { check, ... }: { listener-tests = check "listener-tests" [ "datom" ]; };
