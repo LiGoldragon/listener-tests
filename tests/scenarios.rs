@@ -871,41 +871,137 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
 }
 
 #[test]
-fn meta_configuration_is_a_unit_query_and_its_paired_dispatch_is_generated() {
+fn meta_operations_dispatch_payloads_and_typed_subscription_frames() {
+    use futures_util::{FutureExt, StreamExt};
     use meta_signal_listener::{Answer, Answerable, Answering};
+    use nexus::{Capacity, Publisher, Publishing, Subscribable};
+    use signal::{Following, Frame};
+
+    #[derive(Clone)]
+    struct PublishedConfiguration(Configuration);
+    impl Following for PublishedConfiguration {
+        type Change = Set;
+        fn after(mut state: Self, change: Set) -> Self {
+            match change {
+                Set::Kilobits(kilobits) => state.0.kilobits = kilobits,
+                Set::Order(order) => state.0.order = Order(order),
+                other => panic!("unexpected setting in meta dispatch fixture: {other:?}"),
+            }
+            state
+        }
+    }
     struct Fixture {
-        configuration: Configuration,
+        updates: Publisher<PublishedConfiguration, Set>,
     }
     impl Answering for Fixture {
         fn configure(&self, set: &Set) -> Result<Set, meta_signal_listener::Output> {
+            if let Set::Order(order) = set
+                && let Some(name) = order.iter().find(|name| {
+                    !self
+                        .updates
+                        .state()
+                        .0
+                        .backend_vector
+                        .iter()
+                        .any(|backend| &backend.backend_name == *name)
+                })
+            {
+                return Err(meta_signal_listener::Output::Refused(
+                    meta_signal_listener::UnknownBackend(name.clone()),
+                ));
+            }
+            self.updates.publish(set.clone());
             Ok(set.clone())
         }
         fn configuration(&self) -> Result<Configuration, meta_signal_listener::Output> {
-            Ok(self.configuration.clone())
+            Ok(self.updates.state().0)
         }
         fn remember(
             &self,
-            _: &meta_signal_listener::Remember_Data,
+            remember: &meta_signal_listener::Remember_Data,
         ) -> Result<JobId, meta_signal_listener::Output> {
-            Ok(JobId("imported".into()))
+            assert_eq!(remember.moment, Moment(42));
+            assert_eq!(remember.text, Text("remembered-meta".into()));
+            Ok(JobId("imported-meta".into()))
         }
         fn subscribe(
             &self,
         ) -> Result<signal::Stream<Configuration, Set>, meta_signal_listener::Output> {
-            Err(meta_signal_listener::Output::Refused(
-                meta_signal_listener::UnknownBackend(BackendName("missing".into())),
-            ))
+            let stream = self.updates.open().map(|frame| match frame {
+                Frame::Opened(state) => Frame::Opened(state.0),
+                Frame::Changed(change) => Frame::Changed(change),
+                Frame::Lagged(state) => Frame::Lagged(state.0),
+            });
+            let stream: std::pin::Pin<
+                Box<dyn futures_util::Stream<Item = Frame<Configuration, Set>> + Send>,
+            > = Box::pin(stream);
+            Ok(signal::Stream::from(stream))
         }
     }
-    let fixture = Fixture {
-        configuration: configuration(Sequence::AsRecorded),
+    let initial = configuration(Sequence::AsRecorded);
+    let updates = Publisher::create(PublishedConfiguration(initial.clone()), Capacity(2)).unwrap();
+    let fixture = Fixture { updates };
+    let set = Set::Kilobits(Kilobits(37));
+    let Answer::Subscribed(mut stream) = meta_signal_listener::Input::Subscribe.answer(&fixture)
+    else {
+        panic!()
     };
-    let Answer::Once(output) = meta_signal_listener::Input::Configuration.answer(&fixture) else {
+    assert_eq!(
+        stream.next().now_or_never(),
+        Some(Some(Frame::Opened(initial.clone())))
+    );
+    assert_eq!(stream.next().now_or_never(), None);
+    let Answer::Once(output) = meta_signal_listener::Input::Configure(set.clone()).answer(&fixture)
+    else {
         panic!()
     };
     assert_eq!(
         output,
-        meta_signal_listener::Output::Configuration(fixture.configuration)
+        meta_signal_listener::Output::Configured(set.clone())
+    );
+    assert_eq!(
+        stream.next().now_or_never(),
+        Some(Some(Frame::Changed(set.clone())))
+    );
+    let Answer::Once(queried) = meta_signal_listener::Input::Configuration.answer(&fixture) else {
+        panic!()
+    };
+    let mut expected = initial;
+    expected.kilobits = Kilobits(37);
+    assert_eq!(
+        queried,
+        meta_signal_listener::Output::Configuration(expected)
+    );
+    let Answer::Once(output) =
+        meta_signal_listener::Input::Remember(meta_signal_listener::Remember_Data {
+            moment: Moment(42),
+            text: Text("remembered-meta".into()),
+        })
+        .answer(&fixture)
+    else {
+        panic!()
+    };
+    assert_eq!(
+        output,
+        meta_signal_listener::Output::Remembered(JobId("imported-meta".into()))
+    );
+    let Answer::Once(meta_signal_listener::Output::Refused(meta_signal_listener::UnknownBackend(
+        BackendName(name),
+    ))) = meta_signal_listener::Input::Configure(Set::Order(vec![BackendName("missing".into())]))
+        .answer(&fixture)
+    else {
+        panic!()
+    };
+    assert_eq!(name, "missing");
+    assert_eq!(
+        stream.next().now_or_never(),
+        None,
+        "a refusal must not be published"
+    );
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&queried).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<meta_signal_listener::Output, rkyv::rancor::Error>(&bytes).unwrap(),
+        queried
     );
     let bytes =
         rkyv::to_bytes::<rkyv::rancor::Error>(&meta_signal_listener::Input::Configuration).unwrap();

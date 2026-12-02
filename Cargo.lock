@@ -278,7 +278,7 @@ dependencies = [
 
 [[package]]
 name = "listener-tests"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "datom-codec",
  "futures-util",
