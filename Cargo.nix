@@ -384,58 +384,6 @@ rec {
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
-      "ethos-zero 30.0.0" = rec {
-        crateName = "ethos-zero";
-        version = "30.0.0";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "b97d9526909a1ecebf61339f5723eaca53de5dca";
-          sha256 = "0ixkiwrwiyahwnljc9cd2464l2i5a7jknac6hfdig78chjmpcpmc";
-        };
-        libName = "ethos_zero";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "protos";
-            packageId = "protos";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.5";
-            features = [ "full" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
       "ethos-zero 30.0.1" = rec {
         crateName = "ethos-zero";
         version = "30.0.1";
@@ -879,8 +827,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener-library";
-          rev = "3549987a7fa5eaab826f21521d5d6a3a23a7d8d7";
-          sha256 = "1zqnrk8sbmw13zr85h9i7q1pd18xwrwq9h4d6slrf7kbqq86afn8";
+          rev = "5dbc60f59084a388bb0348d528b3da92bf53aedd";
+          sha256 = "164957bhyafzrjnz851f26ms5hxv7bgqqvvz55hzfvxwqdj51m7f";
         };
         libName = "listener_library";
         dependencies = [
@@ -947,13 +895,13 @@ rec {
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "0.2.0";
+        version = "0.1.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "c7a5e6d658a1ac3c9f8e9b07171f458730883d36";
-          sha256 = "1m1qghhjgwvpjayw5iaqpdmyyj3dqsbkpsbhncy106c430yirdkp";
+          rev = "aa812883f7f14693abd32072cbd378f15292dc26";
+          sha256 = "1ds349iv2z80q1mb3vj5szjx5apqn14ibbsdy879bm3r9mhhd7iy";
         };
         libName = "listener_memory";
         dependencies = [
@@ -968,8 +916,8 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "matrix";
-            packageId = "matrix";
+            name = "memory";
+            packageId = "memory";
           }
           {
             name = "meta-signal-listener";
@@ -986,6 +934,10 @@ rec {
             name = "signal-listener";
             packageId = "signal-listener";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
           }
         ];
         buildDependencies = [
@@ -1028,8 +980,8 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "matrix";
-            packageId = "matrix";
+            name = "memory";
+            packageId = "memory";
           }
           {
             name = "meta-signal-listener";
@@ -1096,34 +1048,6 @@ rec {
           "value-bag" = [ "dep:value-bag" ];
         };
       };
-      "matrix" = rec {
-        crateName = "matrix";
-        version = "0.2.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/matrix.git";
-          rev = "403422674d4dfe6e1f5a20a5b1f327dd3ea53535";
-          sha256 = "1gp4ywsgd5q415symigbg290imbm1lwcdlv20r5ljiyzjfb73624";
-        };
-        dependencies = [
-          {
-            name = "redb";
-            packageId = "redb";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror";
-          }
-        ];
-
-      };
       "memchr" = rec {
         crateName = "memchr";
         version = "2.8.3";
@@ -1143,6 +1067,34 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
+      "memory" = rec {
+        crateName = "memory";
+        version = "0.2.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/memory";
+          rev = "e78519c2fc8f213246328bf28f9e38f9a216f76e";
+          sha256 = "0hkqy89l7h93a5pn0kkyq6sbvz7wnawn86f19j6lgvqza0s6mcrb";
+        };
+        dependencies = [
+          {
+            name = "redb";
+            packageId = "redb";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+        ];
+
+      };
       "meta-signal-listener" = rec {
         crateName = "meta-signal-listener";
         version = "1.0.0";
@@ -1150,8 +1102,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-listener";
-          rev = "b85ed9632e1483234b56ece0c0e675cb69b7990e";
-          sha256 = "0llc225kgnrrpn2j42g89mv2jd8jjkkif2nnscbyyj5qc2hxp1yv";
+          rev = "e9d2730eb0aef21371a53516a8dca88a9988853c";
+          sha256 = "0rf46w5s6hxdrcm560v196197hyvrx27140mpw9mr7qrd1zjhba6";
         };
         libName = "meta_signal_listener";
         dependencies = [
@@ -1286,8 +1238,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "ea4db5a51083f114c624fc23c023c7a255376846";
-          sha256 = "1dhb8qfhw47cyz23lvgmag7nwjjx0611m8rpm9d482ph4cpv3n2v";
+          rev = "681a99ba307acd9cce6d5c120846072f1cedd814";
+          sha256 = "00smri09ygifa939ywnkiykrsw8ssjy6gwkarb66fqmmq9jpxjqv";
         };
         dependencies = [
           {
@@ -1330,7 +1282,7 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.0";
+            packageId = "ethos-zero 30.0.1";
           }
         ];
         devDependencies = [
@@ -1945,8 +1897,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-listener";
-          rev = "57f69f061b797bdbdcce3d831b9d3a85513b835f";
-          sha256 = "0l3v5i3y4h6nl0v4czqmp43jfg9ng626qy23qqii2mni7cdfhkfa";
+          rev = "5052fd8f5d3c1609431dc75d6f85306a1c3a5e18";
+          sha256 = "1isr9k1z5npw7g3wxlbb3lmmyhwdb8cvfif8jj6drzmkl57n0w61";
         };
         libName = "signal_listener";
         dependencies = [
@@ -2449,8 +2401,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "8d26df34e13291f34fcda85513c86e6f7c271405";
-          sha256 = "0laxq5i5sbap0mxik45dbmh47kcp38q1q8ipqpil7k6ipd18ybrs";
+          rev = "cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585";
+          sha256 = "16krsg14s13lqz9yj7h623fgap9zy2x8c58wl6kvr9vpkxzzp6pz";
         };
         dependencies = [
           {
