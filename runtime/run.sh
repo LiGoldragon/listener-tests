@@ -12,7 +12,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PYTHON=${PYTHON:-python3}
 
-: "${LISTENER_BIN_DIR:?set LISTENER_BIN_DIR to the directory holding listener, listener-meta, listener-nexus and listener-translator}"
+: "${LISTENER_BIN_DIR:?set LISTENER_BIN_DIR to the directory holding listener, listener-meta, listener-pair, listener-nexus, listener-nexus-engine and listener-translator}"
 : "${PULSE_BIN_DIR:?set PULSE_BIN_DIR to the directory holding paplay, parecord and pactl}"
 export LISTENER_BIN_DIR PULSE_BIN_DIR
 

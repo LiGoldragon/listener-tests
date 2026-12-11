@@ -17,6 +17,11 @@ sys.path.insert(0, str(RIG))
 import rig as R  # noqa: E402
 
 
+# The emission lane's write and read timeout, in seconds, given to the probe: longer than any case
+# below, whose own deadlines (the probe's TIMEOUT_SECONDS) are what the cases judge.
+EMISSION_TIMEOUT_SECONDS = 30
+
+
 def wait_for(probe, seconds=5):
     until = time.monotonic() + seconds
     while time.monotonic() < until:
@@ -80,11 +85,10 @@ class Direct:
         self.rig.prepare()
         self.live.mkdir(parents=True, exist_ok=True)
         self.rig.start_realtime()
-        self.rig.start_translator()
-        # Translator follows configuration through the Nexus, but no ordinary
-        # request is made and the configured nonexistent source is never opened.
+        # The Translator follows configuration through the Nexus it is paired with, but no
+        # ordinary request is made and the configured nonexistent source is never opened.
         config = R.config_datom(live=True)
-        self.rig.start_nexus("Create", 16, config)
+        self.rig.start_pair("Create", 16, config)
 
     def plan(self, mode, transcripts, **options):
         self.rig.set_realtime_plan(mode, transcripts, **options)
@@ -92,12 +96,14 @@ class Direct:
     def probe(self, job, timeout=4, shortest=0):
         environment = R.service_env()
         environment.update({
-            "EMISSION_SOCKET": str(Path(R.RUNTIME) / "listener-emission.sock"),
+            "EMISSION_SOCKET": str(Path(R.RUNTIME) / "listener-translator.sock"),
             "LIVE_DIRECTORY": str(self.live), "JOB_ID": job,
             "SECRET_PROGRAM": str(RIG / "bin" / "read-key"),
             "SERVICE_ADDRESS": "ws://127.0.0.1:%d/v1/realtime?intent=transcription" % R.REALTIME_PORT,
             "TIMEOUT_SECONDS": str(timeout),
             "SHORTEST_MILLISECONDS": str(shortest),
+            "EMISSION_TIMEOUT_SECONDS": str(EMISSION_TIMEOUT_SECONDS),
+            "EMISSION_FRAME_CAPACITY": str(R.FRAME_CAPACITY_BYTES),
         })
         process = subprocess.Popen([self.binary], env=environment, text=True,
                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE)

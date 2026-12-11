@@ -93,6 +93,31 @@ rec {
     #   inject test dependencies into the build
 
     crates = {
+      "arrayvec" = rec {
+        crateName = "arrayvec";
+        version = "0.7.9";
+        edition = "2018";
+        sha256 = "0pb7z6bfckqqrznj702y32wclzgi591h3bgk7jg3w4kfs07lm9j7";
+        authors = [
+          "bluss"
+        ];
+        features = {
+          "borsh" = [ "dep:borsh" ];
+          "default" = [ "std" ];
+          "serde" = [ "dep:serde" ];
+          "zeroize" = [ "dep:zeroize" ];
+        };
+      };
+      "autocfg" = rec {
+        crateName = "autocfg";
+        version = "1.5.1";
+        edition = "2015";
+        sha256 = "0lqasy5i30flcgih1b50kvsk6z32g09r1q4ql7q81pj6228jy0zj";
+        authors = [
+          "Josh Stone <cuviper@gmail.com>"
+        ];
+
+      };
       "bitflags" = rec {
         crateName = "bitflags";
         version = "2.13.2";
@@ -109,11 +134,59 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" ];
       };
+      "blake3" = rec {
+        crateName = "blake3";
+        version = "1.8.9";
+        edition = "2024";
+        sha256 = "1mk4cbarp61njvjbvvvg3sw9jgfz77zp76djzw03v6yxhzl7kzk8";
+        authors = [
+          "Jack O'Connor <oconnor663@gmail.com>"
+          "Samuel Neves"
+        ];
+        dependencies = [
+          {
+            name = "arrayvec";
+            packageId = "arrayvec";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "cfg-if";
+            packageId = "cfg-if";
+          }
+          {
+            name = "constant_time_eq";
+            packageId = "constant_time_eq";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "cpufeatures";
+            packageId = "cpufeatures";
+            target = { target, features }: (("x86" == target."arch" or null) || ("x86_64" == target."arch" or null));
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "cc";
+            packageId = "cc";
+          }
+        ];
+        features = {
+          "default" = [ "std" ];
+          "digest" = [ "dep:digest" ];
+          "mmap" = [ "std" "dep:memmap2" ];
+          "rayon" = [ "dep:rayon-core" ];
+          "serde" = [ "dep:serde" ];
+          "std" = [ "constant_time_eq/std" ];
+          "traits-preview" = [ "dep:digest" ];
+          "zeroize" = [ "dep:zeroize" "arrayvec/zeroize" ];
+        };
+        resolvedDefaultFeatures = [ "default" "std" ];
+      };
       "bumpalo" = rec {
         crateName = "bumpalo";
-        version = "3.20.3";
+        version = "3.20.4";
         edition = "2021";
-        sha256 = "0jc6va3nwcqikm7chnpdv1s87my3gs2j7g1sc7g3k91brg3arxbj";
+        sha256 = "1nrq69ym33pmydashsxw1447a0r3v1q87drch9xzpchyzmkcz847";
         authors = [
           "Nick Fitzgerald <fitzgen@gmail.com>"
         ];
@@ -184,7 +257,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             usesDefaultFeatures = false;
             features = [ "clone-impls" "derive" "full" "parsing" "printing" "proc-macro" ];
           }
@@ -193,9 +266,9 @@ rec {
       };
       "bytes" = rec {
         crateName = "bytes";
-        version = "1.12.1";
+        version = "1.12.2";
         edition = "2021";
-        sha256 = "017z19dpg4f942h051m7bpnzcgng042hhcpd7bmg7bjjqd42lrgw";
+        sha256 = "0z6xjs7a66qmhag9nlvv8m4wnk370c8cg8l4qqr8fbay06yzwvbp";
         authors = [
           "Carl Lerche <me@carllerche.com>"
           "Sean McArthur <sean@seanmonstar.com>"
@@ -207,11 +280,30 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
+      "cc" = rec {
+        crateName = "cc";
+        version = "1.14.0";
+        edition = "2021";
+        sha256 = "1jczkyxhhxcziakj06cjjzira10k9lpncdsfcj3mbjwvgw23pj72";
+        dependencies = [
+          {
+            name = "find-msvc-tools";
+            packageId = "find-msvc-tools";
+          }
+          {
+            name = "shlex";
+            packageId = "shlex";
+          }
+        ];
+        features = {
+          "parallel" = [ "dep:jobserver" "dep:libc" ];
+        };
+      };
       "cfg-if" = rec {
         crateName = "cfg-if";
-        version = "1.0.4";
+        version = "1.0.5";
         edition = "2018";
-        sha256 = "008q28ajc546z5p2hcwdnckmg0hia7rnx52fni04bwqkzyrghc4k";
+        sha256 = "0026j56901nzjraap3da0a8njw42j66zcxnn6s2s9aa5bcblhxjf";
         libName = "cfg_if";
         authors = [
           "Alex Crichton <alex@alexcrichton.com>"
@@ -221,15 +313,80 @@ rec {
           "rustc-dep-of-std" = [ "core" ];
         };
       };
+      "cfg_aliases" = rec {
+        crateName = "cfg_aliases";
+        version = "0.2.2";
+        edition = "2018";
+        sha256 = "09rm3dv28gbsal7w6q76lg2nfyn8wp789ska9b8vr1w750xfhygh";
+        authors = [
+          "Zicklag <zicklag@katharostech.com>"
+        ];
+
+      };
+      "constant_time_eq" = rec {
+        crateName = "constant_time_eq";
+        version = "0.6.2";
+        edition = "2021";
+        sha256 = "1dspvd3vvml6bff86h3gmagrf55lk3v4fvc1nx045647w0fpykhl";
+        authors = [
+          "Cesar Eduardo Barros <cesarb@cesarb.eti.br>"
+        ];
+        buildDependencies = [
+          {
+            name = "rustversion";
+            packageId = "rustversion";
+          }
+        ];
+        features = {
+          "default" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "std" ];
+      };
+      "cpufeatures" = rec {
+        crateName = "cpufeatures";
+        version = "0.3.2";
+        edition = "2024";
+        sha256 = "0kxsm8x6qca563r04815yb4j49afvj7zh6k7ypzixagw7gspaa3r";
+        authors = [
+          "RustCrypto Developers"
+        ];
+        dependencies = [
+          {
+            name = "libc";
+            packageId = "libc";
+            usesDefaultFeatures = false;
+            target = { target, features }: (("aarch64" == target."arch" or null) && ("android" == target."os" or null));
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            usesDefaultFeatures = false;
+            target = { target, features }: (("aarch64" == target."arch" or null) && ("linux" == target."os" or null));
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            usesDefaultFeatures = false;
+            target = { target, features }: (("aarch64" == target."arch" or null) && ("apple" == target."vendor" or null));
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            usesDefaultFeatures = false;
+            target = { target, features }: (("loongarch64" == target."arch" or null) && ("linux" == target."os" or null));
+          }
+        ];
+
+      };
       "datom-codec" = rec {
         crateName = "datom-codec";
-        version = "0.33.1";
+        version = "0.40.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/datom-codec";
-          rev = "09a0526949b043f921b6d3ce115b7f455291f2e2";
-          sha256 = "18cplyk9f5nrqs35fgqpimfi507l38qvkmkx3z2qm2vwi1rlii2d";
+          rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c";
+          sha256 = "1xp81lq04127p3a145b72g7k43c6j90rwykcnjd7hqn5xypscfga";
         };
         libName = "datom_codec";
         dependencies = [
@@ -257,13 +414,13 @@ rec {
       };
       "datom-codec-derive" = rec {
         crateName = "datom-codec-derive";
-        version = "0.32.3";
+        version = "0.35.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/datom-codec";
-          rev = "09a0526949b043f921b6d3ce115b7f455291f2e2";
-          sha256 = "18cplyk9f5nrqs35fgqpimfi507l38qvkmkx3z2qm2vwi1rlii2d";
+          rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c";
+          sha256 = "1xp81lq04127p3a145b72g7k43c6j90rwykcnjd7hqn5xypscfga";
         };
         procMacro = true;
         libName = "datom_codec_derive";
@@ -286,16 +443,16 @@ rec {
       };
       "equivalent" = rec {
         crateName = "equivalent";
-        version = "1.0.2";
+        version = "1.0.3";
         edition = "2015";
-        sha256 = "03swzqznragy8n0x31lqc78g2af054jwivp7lkrbrc0khz74lyl7";
+        sha256 = "09nqddaa84mix3vil6r02jlmya3qypi4j45dhzb8yphf83ap9l80";
 
       };
       "errno" = rec {
         crateName = "errno";
-        version = "0.3.14";
+        version = "0.3.15";
         edition = "2018";
-        sha256 = "1szgccmh8vgryqyadg8xd58mnwwicf39zmin3bsn63df2wbbgjir";
+        sha256 = "0xj7g0gdrgylxchyzxpfvvb5322j87zbhgal3pjr1fyfyiw6wpg3";
         authors = [
           "Chris Wong <lambda.fairy@gmail.com>"
           "Dan Gohman <dev@sunfishcode.online>"
@@ -332,16 +489,16 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
-      "ethos-zero 22.0.0" = rec {
+      "ethos-zero" = rec {
         crateName = "ethos-zero";
-        version = "22.0.0";
+        version = "36.0.0";
         edition = "2024";
         crateBin = [];
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "1976e45fe1edfd5676cb33919dba1ec20c785a02";
-          sha256 = "12b6np5n8knlpv2rb98g0m04n6xxaprd8n5hy4wgw658h5vg216j";
+          rev = "e6081fccf52a60b8facd8f66b79f733f5e093689";
+          sha256 = "1y2d0jm5gmblnh9k1r2bpbz2fkjimd47vyk781npwv2gzrd9yd60";
         };
         libName = "ethos_zero";
         dependencies = [
@@ -375,59 +532,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
-            features = [ "full" ];
-          }
-        ];
-        features = {
-          "default" = [ "datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "ethos-zero 30.0.1" = rec {
-        crateName = "ethos-zero";
-        version = "30.0.1";
-        edition = "2024";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/ethos-zero";
-          rev = "2999292dc67c8608e54d32c333c550b29153cbff";
-          sha256 = "0555dxgccwc5nmg6768846gc3k951426zhx4rq9vdgp0knb71j48";
-        };
-        libName = "ethos_zero";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "prettyplease";
-            packageId = "prettyplease";
-          }
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-          }
-          {
-            name = "protos";
-            packageId = "protos";
-            features = [ "rkyv" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             features = [ "full" ];
           }
         ];
@@ -451,6 +556,14 @@ rec {
           "std" = [ "alloc" ];
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
+      };
+      "find-msvc-tools" = rec {
+        crateName = "find-msvc-tools";
+        version = "0.1.18";
+        edition = "2021";
+        sha256 = "1hb0246jmyc8dd4baa85cg7mm9l7fq6xlv320jhsfjcbpjjqbpsb";
+        libName = "find_msvc_tools";
+
       };
       "futures-channel" = rec {
         crateName = "futures-channel";
@@ -522,7 +635,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             features = [ "full" ];
           }
         ];
@@ -641,9 +754,9 @@ rec {
       };
       "getrandom" = rec {
         crateName = "getrandom";
-        version = "0.4.3";
+        version = "0.4.4";
         edition = "2024";
-        sha256 = "16b0202fkdwz3p2cyll82dv24ljbn0wiyy829v4lwbkbflyqh3ih";
+        sha256 = "0gwg306rk0gnssq865nm4svq662rphzk0b8jasbpg2h4vmn3fxaz";
         authors = [
           "The Rand Project Developers"
         ];
@@ -662,31 +775,37 @@ rec {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
-            target = { target, features }: (("dragonfly" == target."os" or null) || ("freebsd" == target."os" or null) || ("hurd" == target."os" or null) || ("illumos" == target."os" or null) || ("cygwin" == target."os" or null) || (("horizon" == target."os" or null) && ("arm" == target."arch" or null)));
+            target = { target, features }: (("dragonfly" == target."os" or null) || ("freebsd" == target."os" or null) || ("hurd" == target."os" or null) || ("illumos" == target."os" or null) || ("cygwin" == target."os" or null) || ("nuttx" == target."os" or null) || (("horizon" == target."os" or null) && ("arm" == target."arch" or null)));
           }
           {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
-            target = { target, features }: (("haiku" == target."os" or null) || ("redox" == target."os" or null) || ("nto" == target."os" or null) || ("aix" == target."os" or null));
+            target = { target, features }: (("haiku" == target."os" or null) || ("nto" == target."os" or null) || ("aix" == target."os" or null) || ("qnx" == target."os" or null));
           }
           {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
-            target = { target, features }: (("ios" == target."os" or null) || ("visionos" == target."os" or null) || ("watchos" == target."os" or null) || ("tvos" == target."os" or null));
+            target = { target, features }: (("macos" == target."os" or null) || ("ios" == target."os" or null) || ("visionos" == target."os" or null) || ("watchos" == target."os" or null) || ("tvos" == target."os" or null));
           }
           {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
-            target = { target, features }: (("macos" == target."os" or null) || ("openbsd" == target."os" or null) || ("vita" == target."os" or null) || ("emscripten" == target."os" or null));
+            target = { target, features }: (("openbsd" == target."os" or null) || ("vita" == target."os" or null) || ("emscripten" == target."os" or null));
           }
           {
             name = "libc";
             packageId = "libc";
             usesDefaultFeatures = false;
             target = { target, features }: ("netbsd" == target."os" or null);
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            usesDefaultFeatures = false;
+            target = { target, features }: ("redox" == target."os" or null);
           }
           {
             name = "libc";
@@ -712,80 +831,11 @@ rec {
           "wasm_js" = [ "dep:wasm-bindgen" "dep:js-sys" ];
         };
       };
-      "git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a#0.2.0" = rec {
-        crateName = "translator";
-        version = "0.2.0";
-        edition = "2021";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/translator";
-          rev = "20de3021418b1e0760dfdc0037a1940e42c8277a";
-          sha256 = "1dprnsasffd8rk4dplqmqp3cdy901bys7kfmflps37prpgngh3dc";
-        };
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec";
-            optional = true;
-          }
-          {
-            name = "protos";
-            packageId = "protos";
-            optional = true;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" ];
-          "text" = [ "datom" ];
-          "unix" = [ "dep:libc" "dep:nix" "dep:rustix" ];
-        };
-        resolvedDefaultFeatures = [ "datom" ];
-      };
-      "git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585#0.2.0" = rec {
-        crateName = "translator";
-        version = "0.2.0";
-        edition = "2021";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/translator";
-          rev = "cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585";
-          sha256 = "16krsg14s13lqz9yj7h623fgap9zy2x8c58wl6kvr9vpkxzzp6pz";
-        };
-        dependencies = [
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" ];
-          "text" = [ "datom" ];
-          "unix" = [ "dep:libc" "dep:nix" "dep:rustix" ];
-        };
-      };
       "hashbrown" = rec {
         crateName = "hashbrown";
-        version = "0.17.1";
+        version = "0.17.2";
         edition = "2024";
-        sha256 = "0jmqz7i4yl6cm7rbn0i2ffkfrmwi6xkmzkaldr2v8bcsx2v0jngd";
+        sha256 = "1g1194xfmdlc8wl098vwg4cqxfh51jwsxyk28glb5zx5lqhslpkk";
         features = {
           "alloc" = [ "dep:alloc" ];
           "allocator-api2" = [ "dep:allocator-api2" ];
@@ -827,23 +877,11 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" ];
       };
-      "itoa" = rec {
-        crateName = "itoa";
-        version = "1.0.19";
-        edition = "2021";
-        sha256 = "1m44ca6ihrapjhlfy1vn4zj207qyhizbv0c1iwgnr6ksc575gl9v";
-        authors = [
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        features = {
-          "no-panic" = [ "dep:no-panic" ];
-        };
-      };
       "js-sys" = rec {
         crateName = "js-sys";
-        version = "0.3.105";
+        version = "0.3.107";
         edition = "2021";
-        sha256 = "17pr58p55pxbflkjl2wz6pyz854j80nlgavjq4mcwr583q6x4myf";
+        sha256 = "0fjdb084avbdxqb6n14lzszwn91wg88npasfym7bz2q9ahhrvh4d";
         libName = "js_sys";
         authors = [
           "The wasm-bindgen Developers"
@@ -874,16 +912,16 @@ rec {
       };
       "libc" = rec {
         crateName = "libc";
-        version = "0.2.189";
+        version = "0.2.191";
         edition = "2021";
-        sha256 = "1whjfs375vlng2q6yrbzs73cvp5lm3w1n2gfqajb2vgf7zg3xbry";
+        sha256 = "02i4j7pjh129y92rijaia4576131fa2xjsii1dc3c1fnlv4qgkb5";
         features = {
           "default" = [ "std" ];
           "rustc-dep-of-std" = [ "align" "rustc-std-workspace-core" ];
           "rustc-std-workspace-core" = [ "dep:rustc-std-workspace-core" ];
           "use_std" = [ "std" ];
         };
-        resolvedDefaultFeatures = [ "default" "std" ];
+        resolvedDefaultFeatures = [ "default" "extra_traits" "std" ];
       };
       "linux-raw-sys" = rec {
         crateName = "linux-raw-sys";
@@ -899,23 +937,23 @@ rec {
           "default" = [ "std" "general" "errno" ];
           "rustc-dep-of-std" = [ "core" "no_std" ];
         };
-        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" ];
+        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" "prctl" ];
       };
       "listener-emission" = rec {
         crateName = "listener-emission";
-        version = "1.1.0";
+        version = "1.2.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "44d56b9fe5990387d6a8b04fe22a5ec03939d02e";
-          sha256 = "04q7mlr89i73gz1fd66bvqw0fdcnyx068dqrvc3lvmlqwrh5z7gb";
+          rev = "ad539dc55d422cfab57b18273f10209f9d4442a5";
+          sha256 = "13yq0030rzw7dyd782lr43dsgssfrg0jkaqxdxf1b218v8ryl98r";
         };
         libName = "listener_emission";
         dependencies = [
           {
             name = "listener-library";
-            packageId = "listener-library 0.2.0";
+            packageId = "listener-library";
             usesDefaultFeatures = false;
           }
           {
@@ -928,25 +966,31 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            packageId = "ethos-zero";
           }
         ];
         features = {
           "datom" = [ "dep:datom-codec" "listener-library/datom" ];
+          "emitting" = [ "dep:base64" "dep:futures-util" "dep:listener-place" "dep:listener-recording" "dep:nexus" "dep:ogg" "dep:rustls" "dep:serde_json" "dep:signal" "dep:tokio" "dep:tokio-rustls" "dep:tokio-tungstenite" "dep:translator-contract" "dep:ureq" "dep:webpki-roots" "dep:zbus" ];
         };
       };
-      "listener-library 0.1.0" = rec {
+      "listener-library" = rec {
         crateName = "listener-library";
-        version = "0.1.0";
+        version = "0.3.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener-library";
-          rev = "9233d4df04a95f0ddeadcea6133bc9593ff4b541";
-          sha256 = "0dzhm1fs4vyinv9zsalnv6rnn7d51y73dvq9x4iq0f8xjxbidgg6";
+          rev = "4e4d3ca4696b3836d56446fbef347c3ce5dc8a26";
+          sha256 = "1sj242jr45lcxgs9a9shifl4gw8haj6h6m59b1nmy3vmzk6iaa9h";
         };
         libName = "listener_library";
         dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            optional = true;
+          }
           {
             name = "futures-channel";
             packageId = "futures-channel";
@@ -958,11 +1002,6 @@ rec {
             packageId = "futures-util";
             usesDefaultFeatures = false;
             features = [ "std" "async-await-macro" "channel" "io" "sink" ];
-          }
-          {
-            name = "translator";
-            packageId = "git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585#0.2.0";
-            usesDefaultFeatures = false;
           }
           {
             name = "mio";
@@ -995,24 +1034,25 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            packageId = "ethos-zero";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "nexus/datom" "translator/datom" "signal/datom" ];
+          "datom" = [ "dep:datom-codec" "nexus/datom" "signal/datom" ];
         };
+        resolvedDefaultFeatures = [ "datom" ];
       };
-      "listener-library 0.2.0" = rec {
-        crateName = "listener-library";
-        version = "0.2.0";
+      "listener-memory" = rec {
+        crateName = "listener-memory";
+        version = "1.2.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/listener-library";
-          rev = "4b267c0d55dcced27faa0d16daefaee004f71541";
-          sha256 = "1j8bmv1d4fqymd4akjm713bbp472fcq002z2df3f7jxgqlpg2wsr";
+          url = "https://github.com/LiGoldragon/listener";
+          rev = "ad539dc55d422cfab57b18273f10209f9d4442a5";
+          sha256 = "13yq0030rzw7dyd782lr43dsgssfrg0jkaqxdxf1b218v8ryl98r";
         };
-        libName = "listener_library";
+        libName = "listener_memory";
         dependencies = [
           {
             name = "datom-codec";
@@ -1020,26 +1060,18 @@ rec {
             optional = true;
           }
           {
-            name = "futures-channel";
-            packageId = "futures-channel";
-            usesDefaultFeatures = false;
-            features = [ "sink" "std" ];
-          }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-            usesDefaultFeatures = false;
-            features = [ "std" "async-await-macro" "channel" "io" "sink" ];
-          }
-          {
-            name = "translator";
-            packageId = "git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a#0.2.0";
+            name = "listener-library";
+            packageId = "listener-library";
             usesDefaultFeatures = false;
           }
           {
-            name = "mio";
-            packageId = "mio";
-            features = [ "log" ];
+            name = "matrix-engine";
+            packageId = "matrix-engine";
+          }
+          {
+            name = "meta-signal-listener";
+            packageId = "meta-signal-listener";
+            usesDefaultFeatures = false;
           }
           {
             name = "nexus";
@@ -1053,63 +1085,8 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-            features = [ "io-util" "macros" "net" "process" "rt" "rt-multi-thread" "signal" "sync" "time" "tracing" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "nexus/datom" "translator/datom" "signal/datom" ];
-        };
-        resolvedDefaultFeatures = [ "datom" ];
-      };
-      "listener-memory 0.1.0" = rec {
-        crateName = "listener-memory";
-        version = "0.1.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/listener";
-          rev = "ecd10fb64e28598977731589089081c377742458";
-          sha256 = "188y7ipb8ak0kkab60pqsasa04i8rqi6fzwx8i3vks2aj9bq4sdg";
-        };
-        libName = "listener_memory";
-        dependencies = [
-          {
-            name = "listener-library";
-            packageId = "listener-library 0.1.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "memory";
-            packageId = "memory";
-          }
-          {
-            name = "meta-signal-listener";
-            packageId = "meta-signal-listener 1.0.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
             name = "signal-listener";
-            packageId = "signal-listener 1.0.0";
+            packageId = "signal-listener";
             usesDefaultFeatures = false;
           }
           {
@@ -1120,108 +1097,17 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal-listener/datom" "meta-signal-listener/datom" ];
-        };
-      };
-      "listener-memory 1.1.0" = rec {
-        crateName = "listener-memory";
-        version = "1.1.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/listener";
-          rev = "44d56b9fe5990387d6a8b04fe22a5ec03939d02e";
-          sha256 = "04q7mlr89i73gz1fd66bvqw0fdcnyx068dqrvc3lvmlqwrh5z7gb";
-        };
-        libName = "listener_memory";
-        dependencies = [
-          {
-            name = "datom-codec";
-            packageId = "datom-codec";
-            optional = true;
-          }
-          {
-            name = "listener-library";
-            packageId = "listener-library 0.2.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "memory";
-            packageId = "memory";
-          }
-          {
-            name = "meta-signal-listener";
-            packageId = "meta-signal-listener 1.0.1";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-          }
-          {
-            name = "signal-listener";
-            packageId = "signal-listener 1.0.1";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            packageId = "ethos-zero";
           }
         ];
         features = {
           "datom" = [ "dep:datom-codec" "listener-library/datom" "signal-listener/datom" "meta-signal-listener/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
-      };
-      "listener-schema-one-fixture" = rec {
-        crateName = "listener-schema-one-fixture";
-        version = "0.1.0";
-        edition = "2024";
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ./fixtures/schema-one; };
-        libName = "listener_schema_one_fixture";
-        dependencies = [
-          {
-            name = "translator";
-            packageId = "git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585#0.2.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "listener-library";
-            packageId = "listener-library 0.1.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "listener-memory";
-            packageId = "listener-memory 0.1.0";
-            usesDefaultFeatures = false;
-          }
-        ];
-
       };
       "listener-tests" = rec {
         crateName = "listener-tests";
-        version = "0.1.1";
+        version = "0.2.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "listener_tests";
@@ -1238,38 +1124,37 @@ rec {
             features = [ "std" "async-await-macro" "channel" "io" "sink" ];
           }
           {
-            name = "translator";
-            packageId = "git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a#0.2.0";
-            usesDefaultFeatures = false;
-          }
-          {
             name = "listener-emission";
             packageId = "listener-emission";
-            rename = "listener-emission";
             usesDefaultFeatures = false;
           }
           {
             name = "listener-library";
-            packageId = "listener-library 0.2.0";
+            packageId = "listener-library";
             usesDefaultFeatures = false;
           }
           {
             name = "listener-memory";
-            packageId = "listener-memory 1.1.0";
+            packageId = "listener-memory";
             usesDefaultFeatures = false;
           }
           {
-            name = "memory";
-            packageId = "memory";
+            name = "matrix-engine";
+            packageId = "matrix-engine";
           }
           {
             name = "meta-signal-listener";
-            packageId = "meta-signal-listener 1.0.1";
+            packageId = "meta-signal-listener";
             usesDefaultFeatures = false;
           }
           {
             name = "nexus";
             packageId = "nexus";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "nexus-serving";
+            packageId = "nexus-serving";
             usesDefaultFeatures = false;
           }
           {
@@ -1285,35 +1170,24 @@ rec {
           }
           {
             name = "signal-listener";
-            packageId = "signal-listener 1.0.1";
+            packageId = "signal-listener";
             usesDefaultFeatures = false;
           }
           {
             name = "tempfile";
             packageId = "tempfile";
           }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "listener-schema-one-fixture";
-            packageId = "listener-schema-one-fixture";
-          }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal-listener/datom" "meta-signal-listener/datom" "listener-memory/datom" "signal/datom" "translator/datom" "nexus/datom" ];
+          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal-listener/datom" "meta-signal-listener/datom" "listener-memory/datom" "signal/datom" "nexus/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
       };
       "log" = rec {
         crateName = "log";
-        version = "0.4.34";
+        version = "0.4.35";
         edition = "2021";
-        sha256 = "1ihkzn0m33ab79fcl4mkb04n5iwqzbxzyw7l7hazqkffaqzbvy7r";
+        sha256 = "0p002750b2hab9bnlxxrvk5g9dvyaf23kiy39s6wsi6s29nzh5ax";
         authors = [
           "The Rust Project Developers"
         ];
@@ -1333,34 +1207,15 @@ rec {
           "value-bag" = [ "dep:value-bag" ];
         };
       };
-      "memchr" = rec {
-        crateName = "memchr";
-        version = "2.8.3";
-        edition = "2021";
-        sha256 = "161xa63ipfanf8v3nb82xd5hqgydv55nzw59wyngqbz6alfaz2yg";
-        authors = [
-          "Andrew Gallant <jamslam@gmail.com>"
-          "bluss"
-        ];
-        features = {
-          "core" = [ "dep:core" ];
-          "default" = [ "std" ];
-          "logging" = [ "dep:log" ];
-          "rustc-dep-of-std" = [ "core" ];
-          "std" = [ "alloc" ];
-          "use_std" = [ "std" ];
-        };
-        resolvedDefaultFeatures = [ "alloc" "default" "std" ];
-      };
-      "memory" = rec {
-        crateName = "memory";
+      "matrix" = rec {
+        crateName = "matrix";
         version = "0.2.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/memory";
-          rev = "e78519c2fc8f213246328bf28f9e38f9a216f76e";
-          sha256 = "0hkqy89l7h93a5pn0kkyq6sbvz7wnawn86f19j6lgvqza0s6mcrb";
+          url = "https://github.com/LiGoldragon/matrix.git";
+          rev = "403422674d4dfe6e1f5a20a5b1f327dd3ea53535";
+          sha256 = "1gp4ywsgd5q415symigbg290imbm1lwcdlv20r5ljiyzjfb73624";
         };
         dependencies = [
           {
@@ -1380,27 +1235,25 @@ rec {
         ];
 
       };
-      "meta-signal-listener 1.0.0" = rec {
-        crateName = "meta-signal-listener";
-        version = "1.0.0";
+      "matrix-engine" = rec {
+        crateName = "matrix-engine";
+        version = "0.20.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/meta-signal-listener";
-          rev = "95f5bb95dce3beff77464165b023966706cc7b38";
-          sha256 = "102cj1q5h436hlcir4jyb79snh84yd5iv9yyxibirdcj4jj996ss";
+          url = "https://github.com/LiGoldragon/matrix-engine";
+          rev = "5cae50a1ac58df32f19d6a9c846735ddef72321a";
+          sha256 = "1rqz9z78zr27p4bl638kajf9b2vpgm1zj290x6ylx9f4masw12p3";
         };
-        libName = "meta_signal_listener";
+        libName = "matrix_engine";
         dependencies = [
           {
-            name = "translator";
-            packageId = "git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585#0.2.0";
-            usesDefaultFeatures = false;
+            name = "blake3";
+            packageId = "blake3";
           }
           {
-            name = "listener-library";
-            packageId = "listener-library 0.1.0";
-            usesDefaultFeatures = false;
+            name = "matrix";
+            packageId = "matrix";
           }
           {
             name = "rkyv";
@@ -1409,30 +1262,63 @@ rec {
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
           {
-            name = "signal";
-            packageId = "signal";
+            name = "signal-matrix";
+            packageId = "signal-matrix";
             usesDefaultFeatures = false;
           }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+        ];
+
+      };
+      "memchr" = rec {
+        crateName = "memchr";
+        version = "2.8.4";
+        edition = "2021";
+        sha256 = "0dpbhrfz8165pbmsc9rfiqdi5ck5i26hzh2y1d9b2z513ydxfrj5";
+        authors = [
+          "Andrew Gallant <jamslam@gmail.com>"
+          "bluss"
+        ];
+        features = {
+          "core" = [ "dep:core" ];
+          "default" = [ "std" ];
+          "logging" = [ "dep:log" ];
+          "rustc-dep-of-std" = [ "core" ];
+          "std" = [ "alloc" ];
+          "use_std" = [ "std" ];
+        };
+        resolvedDefaultFeatures = [ "alloc" "default" "std" ];
+      };
+      "memoffset" = rec {
+        crateName = "memoffset";
+        version = "0.9.1";
+        edition = "2015";
+        sha256 = "12i17wh9a9plx869g7j4whf62xw68k5zd4k0k5nh6ys5mszid028";
+        authors = [
+          "Gilad Naaman <gilad.naaman@gmail.com>"
         ];
         buildDependencies = [
           {
-            name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            name = "autocfg";
+            packageId = "autocfg";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal/datom" "translator/datom" ];
         };
+        resolvedDefaultFeatures = [ "default" ];
       };
-      "meta-signal-listener 1.0.1" = rec {
+      "meta-signal-listener" = rec {
         crateName = "meta-signal-listener";
-        version = "1.0.1";
+        version = "1.1.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-listener";
-          rev = "dc23f20ac541e07c2f506a0315e5f884f6bdae70";
-          sha256 = "0xg53902w932wzjb8wf4kdh4gm2cxx17zmhnab0yl5rg3c3y68g8";
+          rev = "97780247c36fab6b53111c549a707f65d6051c8f";
+          sha256 = "0xfykbq8a0x8qyah2dmfc0alxkwmyyn48mzhp6kxzkp24lmzgx3j";
         };
         libName = "meta_signal_listener";
         dependencies = [
@@ -1442,13 +1328,8 @@ rec {
             optional = true;
           }
           {
-            name = "translator";
-            packageId = "git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a#0.2.0";
-            usesDefaultFeatures = false;
-          }
-          {
             name = "listener-library";
-            packageId = "listener-library 0.2.0";
+            packageId = "listener-library";
             usesDefaultFeatures = false;
           }
           {
@@ -1466,19 +1347,19 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            packageId = "ethos-zero";
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal/datom" "translator/datom" ];
+          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
       "mio" = rec {
         crateName = "mio";
-        version = "1.2.3";
+        version = "1.2.5";
         edition = "2021";
-        sha256 = "1n5ryp7j5fga38z7php5yy9k7ia24rp6cl9gm27zwar6khz4862b";
+        sha256 = "0jlwrib8a3yp5h4j9s8z6qyh9k50lp8fjh38rmrsbc027y81lli0";
         authors = [
           "Carl Lerche <me@carllerche.com>"
           "Thomas de Zeeuw <thomasdezeeuw@gmail.com>"
@@ -1562,13 +1443,13 @@ rec {
       };
       "nexus" = rec {
         crateName = "nexus";
-        version = "0.9.0";
+        version = "0.15.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/nexus";
-          rev = "681a99ba307acd9cce6d5c120846072f1cedd814";
-          sha256 = "00smri09ygifa939ywnkiykrsw8ssjy6gwkarb66fqmmq9jpxjqv";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
         };
         dependencies = [
           {
@@ -1595,7 +1476,6 @@ rec {
           {
             name = "signal";
             packageId = "signal";
-            usesDefaultFeatures = false;
           }
           {
             name = "thiserror";
@@ -1605,13 +1485,13 @@ rec {
             name = "tokio";
             packageId = "tokio";
             usesDefaultFeatures = false;
-            features = [ "sync" "net" "io-util" ];
+            features = [ "sync" ];
           }
         ];
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            packageId = "ethos-zero";
           }
         ];
         devDependencies = [
@@ -1625,7 +1505,170 @@ rec {
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" ];
         };
-        resolvedDefaultFeatures = [ "datom" ];
+        resolvedDefaultFeatures = [ "datom" "default" ];
+      };
+      "nexus-exchange" = rec {
+        crateName = "nexus-exchange";
+        version = "0.9.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/nexus";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
+        };
+        libName = "nexus_exchange";
+        dependencies = [
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "translator";
+            packageId = "translator";
+            rename = "shared-translator";
+            usesDefaultFeatures = false;
+            features = [ "unix" ];
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "shared-translator/datom" ];
+        };
+        resolvedDefaultFeatures = [ "default" ];
+      };
+      "nexus-serving" = rec {
+        crateName = "nexus-serving";
+        version = "0.10.1";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/nexus";
+          rev = "aaf194984f5132a55a599288bc042687cd6b708d";
+          sha256 = "0zdjs9s3ffymc5x2la7fqmm21p7q4sgzhvrz4fkrwzsx25ixhvh5";
+        };
+        libName = "nexus_serving";
+        dependencies = [
+          {
+            name = "futures-channel";
+            packageId = "futures-channel";
+            usesDefaultFeatures = false;
+            features = [ "sink" ];
+          }
+          {
+            name = "futures-util";
+            packageId = "futures-util";
+            usesDefaultFeatures = false;
+            features = [ "std" "async-await-macro" "channel" "io" "sink" ];
+          }
+          {
+            name = "mio";
+            packageId = "mio";
+            features = [ "log" "net" ];
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
+          }
+          {
+            name = "nexus-exchange";
+            packageId = "nexus-exchange";
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            usesDefaultFeatures = false;
+            features = [ "rt" "net" "io-util" "time" "sync" "macros" "signal" "tracing" ];
+          }
+          {
+            name = "translator";
+            packageId = "translator";
+            rename = "shared-translator";
+            usesDefaultFeatures = false;
+            features = [ "unix" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            usesDefaultFeatures = false;
+            features = [ "rt-multi-thread" "net" "io-util" "time" "sync" "macros" ];
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" "nexus/datom" "nexus-exchange/datom" ];
+        };
+      };
+      "nix" = rec {
+        crateName = "nix";
+        version = "0.30.1";
+        edition = "2021";
+        sha256 = "1dixahq9hk191g0c2ydc0h1ppxj0xw536y6rl63vlnp06lx3ylkl";
+        authors = [
+          "The nix-rust Project Developers"
+        ];
+        dependencies = [
+          {
+            name = "bitflags";
+            packageId = "bitflags";
+          }
+          {
+            name = "cfg-if";
+            packageId = "cfg-if";
+          }
+          {
+            name = "libc";
+            packageId = "libc";
+            features = [ "extra_traits" ];
+          }
+          {
+            name = "memoffset";
+            packageId = "memoffset";
+            optional = true;
+          }
+        ];
+        buildDependencies = [
+          {
+            name = "cfg_aliases";
+            packageId = "cfg_aliases";
+          }
+        ];
+        features = {
+          "aio" = [ "pin-utils" ];
+          "dir" = [ "fs" ];
+          "event" = [ "poll" ];
+          "memoffset" = [ "dep:memoffset" ];
+          "mount" = [ "uio" ];
+          "mqueue" = [ "fs" ];
+          "net" = [ "socket" ];
+          "pin-utils" = [ "dep:pin-utils" ];
+          "ptrace" = [ "process" ];
+          "sched" = [ "process" ];
+          "signal" = [ "process" ];
+          "socket" = [ "memoffset" ];
+          "ucontext" = [ "signal" ];
+          "user" = [ "feature" ];
+          "zerocopy" = [ "fs" "uio" ];
+        };
+        resolvedDefaultFeatures = [ "default" "memoffset" "poll" "socket" ];
       };
       "once_cell" = rec {
         crateName = "once_cell";
@@ -1648,9 +1691,9 @@ rec {
       };
       "pin-project-lite" = rec {
         crateName = "pin-project-lite";
-        version = "0.2.17";
+        version = "0.2.19";
         edition = "2018";
-        sha256 = "1kfmwvs271si96zay4mm8887v5khw0c27jc9srw1a75ykvgj54x8";
+        sha256 = "1zhg936sbx39c5mxhs1y9b2xdg3wd2bfxmzzyb9and0v0bawh87i";
         libName = "pin_project_lite";
 
       };
@@ -1671,7 +1714,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             usesDefaultFeatures = false;
             features = [ "full" ];
           }
@@ -1684,7 +1727,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             usesDefaultFeatures = false;
             features = [ "clone-impls" "extra-traits" "parsing" "printing" "visit-mut" ];
           }
@@ -1716,13 +1759,13 @@ rec {
       };
       "protos" = rec {
         crateName = "protos";
-        version = "0.33.0";
+        version = "0.37.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/protos";
-          rev = "c93b598025984f8a73e70aa18b8e8a6fdfdfdfd8";
-          sha256 = "00rwpzkxqmwhmxr2dkv9ay9wfvjxbprvvv23lfxmqamm2264r2gb";
+          rev = "e1d7e966f5c2fbaa62c6fa543f1717f461eaa2a3";
+          sha256 = "0cdzr3dnm2d98scy3ycqqaschagxfh50gdzjn7yb6wvm4nldg2y0";
         };
         dependencies = [
           {
@@ -1785,7 +1828,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             usesDefaultFeatures = false;
             features = [ "clone-impls" "derive" "full" "parsing" "printing" "proc-macro" ];
           }
@@ -1815,9 +1858,9 @@ rec {
       };
       "r-efi" = rec {
         crateName = "r-efi";
-        version = "6.0.0";
+        version = "7.2.0";
         edition = "2018";
-        sha256 = "1gyrl2k5fyzj9k7kchg2n296z5881lg7070msabid09asp3wkp7q";
+        sha256 = "1i3if0m28dp9i3y941qkiprhxbvqj5y7h65sd71kcsg94xxxwplq";
         libName = "r_efi";
         features = {
           "core" = [ "dep:core" ];
@@ -1847,18 +1890,13 @@ rec {
       };
       "redb" = rec {
         crateName = "redb";
-        version = "4.3.0";
+        version = "4.1.0";
         edition = "2024";
-        sha256 = "08igvi7lyljpg6yic1m207s1zarln0mqrdr4v2z622l3cxn8lczv";
+        sha256 = "0fg8ja0gxnkkriqnxk9xpkpbql7h5mp5nbzl5g9ifpsbf12594lf";
         authors = [
           "Christopher Berner <me@cberner.com>"
         ];
         dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-            target = { target, features }: (("linux" == target."os" or null) || ("apple" == target."vendor" or null));
-          }
           {
             name = "libc";
             packageId = "libc";
@@ -1867,13 +1905,9 @@ rec {
         ];
         features = {
           "chrono_v0_4" = [ "dep:chrono_v0_4" ];
-          "default" = [ "std" ];
-          "experimental-multiprocess" = [ "std" "experimental-api-5" ];
-          "experimental_cursor" = [ "experimental-api-5" ];
           "logging" = [ "dep:log" ];
           "uuid" = [ "dep:uuid" ];
         };
-        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "rend" = rec {
         crateName = "rend";
@@ -2020,7 +2054,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             usesDefaultFeatures = false;
             features = [ "clone-impls" "derive" "parsing" "printing" "proc-macro" ];
           }
@@ -2031,9 +2065,9 @@ rec {
       };
       "rustix" = rec {
         crateName = "rustix";
-        version = "1.1.4";
+        version = "1.1.6";
         edition = "2021";
-        sha256 = "14511f9yjqh0ix07xjrjpllah3325774gfwi9zpq72sip5jlbzmn";
+        sha256 = "1ajqv2zxmfms30hhvp5bdzpixn5xqnz7s871vpa56h99wm16grz5";
         authors = [
           "Dan Gohman <dev@sunfishcode.online>"
           "Jakub Konka <kubkon@jakubkonka.com>"
@@ -2126,7 +2160,7 @@ rec {
           "process" = [ "linux-raw-sys/prctl" ];
           "pty" = [ "fs" ];
           "runtime" = [ "linux-raw-sys/prctl" ];
-          "rustc-dep-of-std" = [ "core" "rustc-std-workspace-alloc" "linux-raw-sys/rustc-dep-of-std" "bitflags/rustc-dep-of-std" ];
+          "rustc-dep-of-std" = [ "core" "rustc-std-workspace-alloc" "linux-raw-sys/rustc-dep-of-std" ];
           "rustc-std-workspace-alloc" = [ "dep:rustc-std-workspace-alloc" ];
           "shm" = [ "fs" ];
           "std" = [ "bitflags/std" "alloc" "libc?/std" "libc_errno?/std" ];
@@ -2134,7 +2168,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "fs" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "fs" "process" "std" ];
       };
       "rustversion" = rec {
         crateName = "rustversion";
@@ -2148,157 +2182,34 @@ rec {
         ];
 
       };
-      "serde" = rec {
-        crateName = "serde";
-        version = "1.0.230";
-        edition = "2021";
-        sha256 = "1agphjlp1ay4cakcyjnniwpyc3kn3k980d3p1k771rqyc2sahdw4";
+      "shlex" = rec {
+        crateName = "shlex";
+        version = "2.0.1";
+        edition = "2018";
+        sha256 = "1fjsll1cd7d2bcpdij9kd6w62rpbc7qqzvydvs021vsmr1cxvypq";
         authors = [
-          "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "serde_core";
-            packageId = "serde_core";
-            usesDefaultFeatures = false;
-            features = [ "result" ];
-          }
-          {
-            name = "serde_derive";
-            packageId = "serde_derive";
-            optional = true;
-          }
+          "comex <comexk@gmail.com>"
+          "Fenhl <fenhl@fenhl.net>"
+          "Adrian Taylor <adetaylor@chromium.org>"
+          "Alex Touchet <alextouchet@outlook.com>"
+          "Daniel Parks <dp+git@oxidized.org>"
+          "Garrett Berg <googberg@gmail.com>"
         ];
         features = {
-          "alloc" = [ "serde_core/alloc" ];
           "default" = [ "std" ];
-          "derive" = [ "serde_derive" ];
-          "rc" = [ "serde_core/rc" ];
-          "serde_derive" = [ "dep:serde_derive" ];
-          "std" = [ "serde_core/std" ];
-          "unstable" = [ "serde_core/unstable" ];
-        };
-        resolvedDefaultFeatures = [ "default" "derive" "serde_derive" "std" ];
-      };
-      "serde_core" = rec {
-        crateName = "serde_core";
-        version = "1.0.230";
-        edition = "2021";
-        sha256 = "0a4xgplrx7pi5c4bhr68cgkfw90n9xg6jscnv78kin5hv7sbil8h";
-        authors = [
-          "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "serde_derive";
-            packageId = "serde_derive";
-            target = { target, features }: false;
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde_derive";
-            packageId = "serde_derive";
-          }
-        ];
-        features = {
-          "default" = [ "std" "result" ];
-        };
-        resolvedDefaultFeatures = [ "result" "std" ];
-      };
-      "serde_derive" = rec {
-        crateName = "serde_derive";
-        version = "1.0.230";
-        edition = "2021";
-        sha256 = "0pmqrwi79ni485v1cm8pai5qyvg9kcydapahy2qij7rx9akprbmh";
-        procMacro = true;
-        authors = [
-          "Erick Tryzelaar <erick.tryzelaar@gmail.com>"
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        dependencies = [
-          {
-            name = "proc-macro2";
-            packageId = "proc-macro2";
-            usesDefaultFeatures = false;
-            features = [ "proc-macro" ];
-          }
-          {
-            name = "quote";
-            packageId = "quote";
-            usesDefaultFeatures = false;
-            features = [ "proc-macro" ];
-          }
-          {
-            name = "syn";
-            packageId = "syn 3.0.5";
-            usesDefaultFeatures = false;
-            features = [ "clone-impls" "derive" "parsing" "printing" "proc-macro" ];
-          }
-        ];
-        features = {
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
-      "serde_json" = rec {
-        crateName = "serde_json";
-        version = "1.0.157";
-        edition = "2021";
-        sha256 = "1k5rgrb1glikgq6gqn0lb9zgmj6v6gc1wp5px74xyn2bhpbhgg6y";
-        dependencies = [
-          {
-            name = "itoa";
-            packageId = "itoa";
-          }
-          {
-            name = "memchr";
-            packageId = "memchr";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "serde";
-            packageId = "serde";
-            usesDefaultFeatures = false;
-            target = { target, features }: false;
-          }
-          {
-            name = "serde_core";
-            packageId = "serde_core";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "zmij";
-            packageId = "zmij";
-          }
-        ];
-        devDependencies = [
-          {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-        ];
-        features = {
-          "alloc" = [ "serde_core/alloc" ];
-          "default" = [ "std" ];
-          "indexmap" = [ "dep:indexmap" ];
-          "preserve_order" = [ "indexmap" "alloc" "dep:foldhash" ];
-          "std" = [ "memchr/std" "serde_core/std" ];
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
       "signal" = rec {
         crateName = "signal";
-        version = "11.2.0";
+        version = "13.0.0";
         edition = "2024";
         links = "signal";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal";
-          rev = "4f5cbb9322ecae7a8821439179e778d495d7804a";
-          sha256 = "14f2bwprz32psr58n9i36padya0r4p54hwm1yq145h1ab6nawvk2";
+          rev = "5864ab82392be20e01708a01c92c2e3638c49461";
+          sha256 = "0l62da43mmlclav0r9kwhbiy3kxxz1qx2hy3wn88v409s6381h8g";
         };
         dependencies = [
           {
@@ -2330,19 +2241,19 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 22.0.0";
+            packageId = "ethos-zero";
           }
         ];
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" ];
         };
-        resolvedDefaultFeatures = [ "datom" ];
+        resolvedDefaultFeatures = [ "datom" "default" ];
       };
       "signal-hook-registry" = rec {
         crateName = "signal-hook-registry";
-        version = "1.4.8";
+        version = "1.4.9";
         edition = "2015";
-        sha256 = "06vc7pmnki6lmxar3z31gkyg9cw7py5x9g7px70gy2hil75nkny4";
+        sha256 = "0d4ah2is73j02mc6n1p738i2r6mjlwx85wp040icv4fjln1qjs78";
         libName = "signal_hook_registry";
         authors = [
           "Michal 'vorner' Vaner <vorner@vorner.cz>"
@@ -2360,54 +2271,15 @@ rec {
         ];
 
       };
-      "signal-listener 1.0.0" = rec {
+      "signal-listener" = rec {
         crateName = "signal-listener";
-        version = "1.0.0";
+        version = "1.0.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-listener";
-          rev = "df61083c75e7e622c29fe75290a9114ad29dfe03";
-          sha256 = "1pvga6x38cij66qv9aqr0b5q5wrj34ml82dvmzdiak6xdq3fmr73";
-        };
-        libName = "signal_listener";
-        dependencies = [
-          {
-            name = "listener-library";
-            packageId = "listener-library 0.1.0";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal/datom" ];
-        };
-      };
-      "signal-listener 1.0.1" = rec {
-        crateName = "signal-listener";
-        version = "1.0.1";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/signal-listener";
-          rev = "9b96679eb229c48863a212a232d5a738a2216b99";
-          sha256 = "1bwrfbn10ka9bc20iyjjq02c7ga4zivspbrq0xm0ll5irdnyvzj5";
+          rev = "bd55cabe7bf894e50ac8aeca86525b9fdb7015d2";
+          sha256 = "0bijfa743px93wx3c6md14nrgdw2d8ax0lfs10fhzf2pm8yrr89b";
         };
         libName = "signal_listener";
         dependencies = [
@@ -2418,7 +2290,7 @@ rec {
           }
           {
             name = "listener-library";
-            packageId = "listener-library 0.2.0";
+            packageId = "listener-library";
             usesDefaultFeatures = false;
           }
           {
@@ -2436,13 +2308,40 @@ rec {
         buildDependencies = [
           {
             name = "ethos-zero";
-            packageId = "ethos-zero 30.0.1";
+            packageId = "ethos-zero";
           }
         ];
         features = {
           "datom" = [ "dep:datom-codec" "listener-library/datom" "signal/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
+      };
+      "signal-matrix" = rec {
+        crateName = "signal-matrix";
+        version = "0.2.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/signal-matrix.git";
+          rev = "70093dda1bba78aea3c0dc09e1096290beac66ce";
+          sha256 = "1yy3xdxg9jlyadsqsklmn3qy7m1xvngzbv648x2p48kqcfn10j25";
+        };
+        libName = "signal_matrix";
+        dependencies = [
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror";
+          }
+        ];
+        features = {
+          "nota-text" = [ "dep:nota" ];
+        };
       };
       "simdutf8" = rec {
         crateName = "simdutf8";
@@ -2529,11 +2428,11 @@ rec {
         };
         resolvedDefaultFeatures = [ "clone-impls" "default" "derive" "full" "parsing" "printing" "proc-macro" ];
       };
-      "syn 3.0.5" = rec {
+      "syn 3.0.10" = rec {
         crateName = "syn";
-        version = "3.0.5";
+        version = "3.0.10";
         edition = "2021";
-        sha256 = "1yc9vbm1wqs68fyj5f1f3f9isyh6i7wpxccvfrgpfnzn200jxpqj";
+        sha256 = "0ygaz8ccgap0vb0faifk1xv1p2sayg490r038fab1c57lfzcrsaa";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
         ];
@@ -2650,28 +2549,20 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
           }
         ];
 
       };
       "tinyvec" = rec {
         crateName = "tinyvec";
-        version = "1.13.2";
+        version = "1.13.3";
         edition = "2018";
-        sha256 = "16yy9hpbl5a0j03w8jhldnyd6f6hcyxy2fd3z3c1hsg5qkaxxw2c";
+        sha256 = "1vphg4gnlpykjy5h4v7r8nl38ij4zr9qyh7qd34ddvwjyqaa6g7x";
         authors = [
           "Lokathor <zefria@gmail.com>"
         ];
-        dependencies = [
-          {
-            name = "tinyvec_macros";
-            packageId = "tinyvec_macros";
-            optional = true;
-          }
-        ];
         features = {
-          "alloc" = [ "tinyvec_macros" ];
           "arbitrary" = [ "dep:arbitrary" ];
           "bin-proto" = [ "dep:bin-proto" ];
           "borsh" = [ "dep:borsh" ];
@@ -2683,25 +2574,14 @@ rec {
           "schemars" = [ "dep:schemars" "alloc" ];
           "serde" = [ "dep:serde_core" ];
           "std" = [ "alloc" ];
-          "tinyvec_macros" = [ "dep:tinyvec_macros" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "tinyvec_macros" ];
-      };
-      "tinyvec_macros" = rec {
-        crateName = "tinyvec_macros";
-        version = "0.1.1";
-        edition = "2018";
-        sha256 = "081gag86208sc3y6sdkshgw3vysm5d34p431dzw0bshz66ncng0z";
-        authors = [
-          "Soveu <marx.tomasz@gmail.com>"
-        ];
-
+        resolvedDefaultFeatures = [ "alloc" ];
       };
       "tokio" = rec {
         crateName = "tokio";
-        version = "1.53.1";
+        version = "1.54.1";
         edition = "2021";
-        sha256 = "1v8b3b45pkpbibls75yniqbvx5dlks2708141ljni5mnf6lawb10";
+        sha256 = "18wn0c3yvy6ld8yis0fw6rqkc4rwnmv5mav4fan6zljqa8jx6bxm";
         authors = [
           "Tokio Contributors <team@tokio.rs>"
         ];
@@ -2757,7 +2637,7 @@ rec {
             name = "socket2";
             packageId = "socket2";
             optional = true;
-            target = { target, features }: ((!(builtins.elem "wasm" target."family")) || (("wasi" == target."os" or null) && (!("p1" == target."env" or null))));
+            target = { target, features }: ((!(builtins.elem "wasm" target."family")) || ("emscripten" == target."os" or null) || (("wasi" == target."os" or null) && (!("p1" == target."env" or null))));
             features = [ "all" ];
           }
           {
@@ -2819,7 +2699,7 @@ rec {
           "tracing" = [ "dep:tracing" ];
           "windows-sys" = [ "dep:windows-sys" ];
         };
-        resolvedDefaultFeatures = [ "bytes" "default" "io-util" "libc" "macros" "mio" "net" "process" "rt" "rt-multi-thread" "signal" "signal-hook-registry" "socket2" "sync" "time" "tokio-macros" "tracing" "windows-sys" ];
+        resolvedDefaultFeatures = [ "bytes" "io-util" "libc" "macros" "mio" "net" "process" "rt" "rt-multi-thread" "signal" "signal-hook-registry" "socket2" "sync" "time" "tokio-macros" "tracing" "windows-sys" ];
       };
       "tokio-macros" = rec {
         crateName = "tokio-macros";
@@ -2842,7 +2722,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             features = [ "full" ];
           }
         ];
@@ -2903,11 +2783,59 @@ rec {
         };
         resolvedDefaultFeatures = [ "once_cell" "std" ];
       };
+      "translator" = rec {
+        crateName = "translator";
+        version = "0.11.0";
+        edition = "2021";
+        crateBin = [];
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/translator";
+          rev = "834a40c484ebb35977ccfcac282afa8b8013a536";
+          sha256 = "1q1may7bjvy1f8sp34z8qqgy9wj3rmbb5lhi8d13h3j29vnn0689";
+        };
+        dependencies = [
+          {
+            name = "libc";
+            packageId = "libc";
+            optional = true;
+          }
+          {
+            name = "nix";
+            packageId = "nix";
+            optional = true;
+            features = [ "poll" "socket" ];
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "rustix";
+            packageId = "rustix";
+            target = { target, features }: (target."unix" or false);
+            features = [ "process" "fs" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" ];
+          "text" = [ "datom" ];
+          "unix" = [ "dep:libc" "dep:nix" ];
+        };
+        resolvedDefaultFeatures = [ "unix" ];
+      };
       "unicode-ident" = rec {
         crateName = "unicode-ident";
-        version = "1.0.24";
+        version = "1.0.27";
         edition = "2021";
-        sha256 = "0xfs8y1g7syl2iykji8zk5hgfi5jw819f5zsrbaxmlzwsly33r76";
+        sha256 = "0qv54hz0sxmspjyr162z3435pnyylzjjhx3j4k1s359pqgb59ix2";
         libName = "unicode_ident";
         authors = [
           "David Tolnay <dtolnay@gmail.com>"
@@ -2916,40 +2844,34 @@ rec {
       };
       "uuid" = rec {
         crateName = "uuid";
-        version = "1.26.1";
+        version = "1.29.3";
         edition = "2021";
-        sha256 = "1kl5nb7r3gpmkc43d6nbayvzqhcp2grczk6c7bxv80b6x70xmxif";
-        authors = [
-          "Ashley Mannix<ashleymannix@live.com.au>"
-          "Dylan DPC<dylan.dpc@gmail.com>"
-          "Hunar Roop Kahlon<hunar.roop@gmail.com>"
-        ];
+        sha256 = "0r1v5bh3xrdqgrywfmg9yqplyjm018a5gs0345qvvx52zxfv251w";
         dependencies = [
           {
             name = "js-sys";
             packageId = "js-sys";
             optional = true;
             usesDefaultFeatures = false;
-            target = { target, features }: (("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null)) && (builtins.elem "atomics" targetFeatures));
+            target = { target, features }: ((builtins.elem "wasm" target."family") && (("unknown" == target."os" or null) || ("none" == target."os" or null)) && (builtins.elem "atomics" targetFeatures));
           }
           {
             name = "wasm-bindgen";
             packageId = "wasm-bindgen";
             optional = true;
             usesDefaultFeatures = false;
-            target = { target, features }: (("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null)));
+            target = { target, features }: ((builtins.elem "wasm" target."family") && (("unknown" == target."os" or null) || ("none" == target."os" or null)));
           }
         ];
         devDependencies = [
           {
             name = "wasm-bindgen";
             packageId = "wasm-bindgen";
-            target = { target, features }: (("wasm32" == target."arch" or null) && (("unknown" == target."os" or null) || ("none" == target."os" or null)));
+            target = { target, features }: ((builtins.elem "wasm" target."family") && (("unknown" == target."os" or null) || ("none" == target."os" or null)));
           }
         ];
         features = {
           "arbitrary" = [ "dep:arbitrary" ];
-          "atomic" = [ "dep:atomic" ];
           "borsh" = [ "dep:borsh" "dep:borsh-derive" ];
           "bytemuck" = [ "dep:bytemuck" ];
           "default" = [ "std" ];
@@ -2964,11 +2886,9 @@ rec {
           "slog" = [ "dep:slog" ];
           "std" = [ "wasm-bindgen?/std" "js-sys?/std" ];
           "uuid-rng-internal-lib" = [ "dep:uuid-rng-internal-lib" ];
-          "v1" = [ "atomic" ];
           "v3" = [ "md5" ];
           "v4" = [ "rng" ];
           "v5" = [ "sha1" ];
-          "v6" = [ "atomic" ];
           "v7" = [ "rng" ];
           "zerocopy" = [ "dep:zerocopy" ];
         };
@@ -2992,9 +2912,9 @@ rec {
       };
       "wasm-bindgen" = rec {
         crateName = "wasm-bindgen";
-        version = "0.2.128";
+        version = "0.2.130";
         edition = "2021";
-        sha256 = "1gsi4ggm03dqr3j9bcc1sbxzmkw6ykm3cqx4g8xmw31v7niqgjxf";
+        sha256 = "071xi9mqha1vdrxsjgndjgcf0azkl8g5yahkn2qbiiynvla1q650";
         libName = "wasm_bindgen";
         authors = [
           "The wasm-bindgen Developers"
@@ -3003,11 +2923,6 @@ rec {
           {
             name = "cfg-if";
             packageId = "cfg-if";
-          }
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-            usesDefaultFeatures = false;
           }
           {
             name = "wasm-bindgen-macro";
@@ -3025,12 +2940,6 @@ rec {
             rename = "rustversion-compat";
           }
         ];
-        devDependencies = [
-          {
-            name = "once_cell";
-            packageId = "once_cell";
-          }
-        ];
         features = {
           "default" = [ "std" ];
           "enable-interning" = [ "std" ];
@@ -3043,9 +2952,9 @@ rec {
       };
       "wasm-bindgen-macro" = rec {
         crateName = "wasm-bindgen-macro";
-        version = "0.2.128";
+        version = "0.2.130";
         edition = "2021";
-        sha256 = "1vdrjrb7yqh8p0r0yr93rlaq9iq05hy1wl9kbsjv7a61wc8xb456";
+        sha256 = "1ncfybmdiczbsjz8a257a13k8n7dnl15khvgjrkbzgcslc11m4vf";
         procMacro = true;
         libName = "wasm_bindgen_macro";
         authors = [
@@ -3067,9 +2976,9 @@ rec {
       };
       "wasm-bindgen-macro-support" = rec {
         crateName = "wasm-bindgen-macro-support";
-        version = "0.2.128";
+        version = "0.2.130";
         edition = "2021";
-        sha256 = "12p4jm9dr88h1j5sglycizvvxvr05pgmz7aa2v9g47h7y23lh7j1";
+        sha256 = "0fm58fh6gkhlmi15rhzvcgz35x5s6kkvi9ik3s1vsmg4h11bb91c";
         libName = "wasm_bindgen_macro_support";
         authors = [
           "The wasm-bindgen Developers"
@@ -3089,7 +2998,7 @@ rec {
           }
           {
             name = "syn";
-            packageId = "syn 3.0.5";
+            packageId = "syn 3.0.10";
             features = [ "visit" "visit-mut" "full" "extra-traits" ];
           }
           {
@@ -3103,10 +3012,10 @@ rec {
       };
       "wasm-bindgen-shared" = rec {
         crateName = "wasm-bindgen-shared";
-        version = "0.2.128";
+        version = "0.2.130";
         edition = "2021";
         links = "wasm_bindgen";
-        sha256 = "0ghh8hqx038h9c9zj1rlmzlv2k2shh917q756dn054hcipbir541";
+        sha256 = "17iq85zyk1z7hq533c0apj5ix0y0ks35fbszxv31cl3jk0vrq7rv";
         libName = "wasm_bindgen_shared";
         authors = [
           "The wasm-bindgen Developers"
@@ -3388,18 +3297,6 @@ rec {
           "Win32_Web_InternetExplorer" = [ "Win32_Web" ];
         };
         resolvedDefaultFeatures = [ "Wdk" "Wdk_Foundation" "Wdk_Storage" "Wdk_Storage_FileSystem" "Wdk_System" "Wdk_System_IO" "Win32" "Win32_Foundation" "Win32_Networking" "Win32_Networking_WinSock" "Win32_Security" "Win32_Storage" "Win32_Storage_FileSystem" "Win32_System" "Win32_System_Console" "Win32_System_Diagnostics" "Win32_System_Diagnostics_Debug" "Win32_System_IO" "Win32_System_Pipes" "Win32_System_SystemServices" "Win32_System_Threading" "Win32_System_WindowsProgramming" "default" ];
-      };
-      "zmij" = rec {
-        crateName = "zmij";
-        version = "1.0.23";
-        edition = "2021";
-        sha256 = "06zwri21nnrl34rwinmvbciap8yk1mrl8qfg9pff7lgspc56sri9";
-        authors = [
-          "David Tolnay <dtolnay@gmail.com>"
-        ];
-        features = {
-          "no-panic" = [ "dep:no-panic" ];
-        };
       };
     };
 

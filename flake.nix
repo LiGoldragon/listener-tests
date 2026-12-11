@@ -1,5 +1,6 @@
 {
-  description = "Independent Listener contract and fresh Memory scenarios";
+  description = "Independent Listener contract and Matrix store scenarios";
+  # flake.lock holds build-base at fa14a93, which has the native inputs of listener-recording.
   inputs.base.url = "github:LiGoldragon/build-base";
   outputs = { self, base }: base.lib.workspaceOutputs {
     cargoNix = ./Cargo.nix;
@@ -7,7 +8,7 @@
     extraChecks = { pkgs, toolchain, check, ... }: {
       plain = check "listener-tests" [];
       fmt = pkgs.runCommand "listener-tests-format" { nativeBuildInputs = [ toolchain ]; } ''
-        rustfmt --edition 2024 --check ${./src}/lib.rs ${./tests}/scenarios.rs ${./fixtures/schema-one/src}/lib.rs ${./examples}/*.rs
+        rustfmt --edition 2024 --check ${./src}/lib.rs ${./tests}/scenarios.rs ${./tests}/kernel_refusals.rs ${./tests}/support/mod.rs ${./examples}/*.rs
         touch $out
       '';
       # The publication crash oracle kills the creation child under strace, so it runs here,

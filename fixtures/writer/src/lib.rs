@@ -144,3 +144,33 @@ pub fn write_store(path: &std::path::Path, table_name: &'static str, key: &str) 
     assert_eq!(before.delivery_claim.0, Some(old::JobId("kept".into())));
     drop(legacy);
 }
+
+/// A kernel store stamped with a schema Listener does not know: `version` 3 is one later than
+/// the 1.1.0 store's. It holds no table.
+pub fn write_future_store(path: &std::path::Path, version: u32) {
+    drop(
+        memory::Memory::open_with_schema(
+            path,
+            &memory::Schema {
+                version: memory::SchemaVersion::new(version),
+            },
+        )
+        .unwrap(),
+    );
+}
+
+/// A kernel store at the schema 1.1.0 stamps whose `state` row in the table `listener` is not a
+/// Listener record.
+pub fn write_malformed_store(path: &std::path::Path) {
+    let kernel = memory::Memory::open_with_schema(
+        path,
+        &memory::Schema {
+            version: memory::SchemaVersion::new(2),
+        },
+    )
+    .unwrap();
+    let table: memory::Table<&str, String> = memory::Table::new("listener");
+    kernel
+        .write(|transaction| table.insert(transaction, "state", &"not a Listener Record".into()))
+        .unwrap();
+}

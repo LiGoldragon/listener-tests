@@ -1,6 +1,6 @@
 [package]
 name = "listener-tests"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -9,27 +9,24 @@ publish = false
 
 [features]
 default = []
-datom = ["dep:datom-codec", "listener-library/datom", "signal-listener/datom", "meta-signal-listener/datom", "listener-memory/datom", "signal/datom", "translator/datom", "nexus/datom"]
+datom = ["dep:datom-codec", "listener-library/datom", "signal-listener/datom", "meta-signal-listener/datom", "listener-memory/datom", "signal/datom", "nexus/datom"]
 
 [dependencies]
-nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "681a99ba307acd9cce6d5c120846072f1cedd814", default-features = false }
-listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "4b267c0d55dcced27faa0d16daefaee004f71541", default-features = false }
-signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev = "9b96679eb229c48863a212a232d5a738a2216b99", default-features = false }
-meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "dc23f20ac541e07c2f506a0315e5f884f6bdae70", default-features = false }
-listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "44d56b9fe5990387d6a8b04fe22a5ec03939d02e", default-features = false }
-translator = { git = "https://github.com/LiGoldragon/translator", rev = "20de3021418b1e0760dfdc0037a1940e42c8277a", default-features = false }
-signal = { git = "https://github.com/LiGoldragon/signal", rev = "4f5cbb9", default-features = false }
-memory = { git = "https://github.com/LiGoldragon/memory", rev = "e78519c2fc8f213246328bf28f9e38f9a216f76e" }
+# The train: the pins of Listener's workspace (listener/Cargo.toml).
+nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "aaf194984f5132a55a599288bc042687cd6b708d", default-features = false }
+listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "4e4d3ca4696b3836d56446fbef347c3ce5dc8a26", default-features = false }
+signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev = "bd55cabe7bf894e50ac8aeca86525b9fdb7015d2", default-features = false }
+meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "97780247c36fab6b53111c549a707f65d6051c8f", default-features = false }
+signal = { git = "https://github.com/LiGoldragon/signal", rev = "5864ab82392be20e01708a01c92c2e3638c49461", default-features = false }
+matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a1ac58df32f19d6a9c846735ddef72321a" }
+datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "740e59ca7f30ab6faa675537d896fb9a38f46d1c", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
-datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "09a0526", optional = true }
 tempfile = "3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro", "channel", "io", "sink"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-# These two crates exercise the same published Listener source.
-listener-emission = { package = "listener-emission", git = "https://github.com/LiGoldragon/listener", rev = "44d56b9fe5990387d6a8b04fe22a5ec03939d02e", default-features = false }
-
-[dev-dependencies]
-listener-schema-one-fixture = { path = "fixtures/schema-one" }
+# listener-memory and listener-emission are one Listener source.
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "ad539dc55d422cfab57b18273f10209f9d4442a5", default-features = false }
+listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "ad539dc55d422cfab57b18273f10209f9d4442a5", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

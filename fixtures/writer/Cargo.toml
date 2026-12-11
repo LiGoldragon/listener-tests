@@ -1,0 +1,19 @@
+# Writes the store files committed under ../schema-one, ../future-schema and ../malformed-row.
+# It is built once, on its own graph, with the schema-1 Listener of its day: that graph cannot
+# share a lock with the train (the old signal and the train's both carry links = "signal"), so
+# this is not a dependency of listener-tests and carries its own [workspace]. See ../README.md.
+[package]
+name = "listener-store-writer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+# Independent writer for the exact schema-1 format folded before the realtime change.
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "ecd10fb64e28598977731589089081c377742458", default-features = false }
+listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "9233d4df04a95f0ddeadcea6133bc9593ff4b541", default-features = false }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585", default-features = false }
+# The kernel those stores were written with, the one listener-memory above uses.
+memory = { git = "https://github.com/LiGoldragon/memory", rev = "e78519c2fc8f213246328bf28f9e38f9a216f76e" }

@@ -2,13 +2,16 @@
 
 Everything the rig starts, it starts with an explicit environment: a private session bus, the
 notification fixture on that bus, loopback transcription fixtures, a private PipeWire graph with
-one synthetic monitor source, the Translator and the Nexus. Every client call carries its own
+one synthetic monitor source, and the Nexus and the Translator, started together by the pair
+launcher listener-pair (`start_pair`) and ended together: when either ends the launcher stops the
+other, so the rig kills one side, waits for the pair to end and starts the pair again. Every client call carries its own
 XDG_RUNTIME_DIR, XDG_CONFIG_HOME and HOME, so no live Listener socket and no host audio graph is
 addressed.
 
 The driver (runtime/run.sh) sets, and this module requires:
 
-  LISTENER_BIN_DIR    directory holding listener, listener-meta, listener-nexus, listener-translator
+  LISTENER_BIN_DIR    directory holding listener, listener-meta, listener-pair, listener-nexus,
+                      listener-nexus-engine, listener-translator
   PULSE_BIN_DIR       directory holding paplay, parecord and pactl
   LISTENER_RIG_WORK   directory for run logs and receipts, one subdirectory per scenario
   LISTENER_RIG_SOCK   a fresh, short directory for sockets (a Unix socket path must stay under 108
@@ -18,6 +21,7 @@ The driver (runtime/run.sh) sets, and this module requires:
 import errno
 import json
 import os
+import shlex
 import shutil
 import signal
 import socket
@@ -47,6 +51,25 @@ DBUS_DAEMON = shutil.which("dbus-daemon")
 OPUSINFO = shutil.which("opusinfo")
 
 PLACE = "rig"
+
+# The pair launcher's five integers: the rig's own test data, the values the Nexus's own pairing
+# tests use. They are named here and nowhere else.
+FRAME_DEADLINE_MILLISECONDS = 70000
+FRAME_CAPACITY_BYTES = 8388608
+RETRY_DELAY_MILLISECONDS = 25
+TEXT_NODE_LIMIT = 1048576
+TEXT_DEPTH_LIMIT = 64
+# The five integers in the order the launcher reads them.
+LAUNCH_INTEGERS = (FRAME_DEADLINE_MILLISECONDS, FRAME_CAPACITY_BYTES, RETRY_DELAY_MILLISECONDS,
+                   TEXT_NODE_LIMIT, TEXT_DEPTH_LIMIT)
+# How long a started pair may take to bind its four sockets, in seconds. The Nexus creates or opens
+# its store (fsync) first, so a loaded disk stretches it; every start's duration is in the receipts.
+PAIR_START_SECONDS = 90
+# The four sockets of a running pair: the Nexus's two, then the Translator's two lanes.
+SOCKET_NAMES = ("listener.sock", "listener-meta.sock",
+                "listener-translator.sock", "listener-meta-translator.sock")
+# The configuration file the clients read, `$XDG_CONFIG_HOME/nexus/<nexus-name>.datom`.
+CLIENT_CONFIGURATION = "listener.datom"
 # The kernel assigns each scenario process fresh loopback endpoints. A stale fixture
 # therefore cannot pass another scenario's readiness probe.
 def _loopback_port():
@@ -112,12 +135,13 @@ def check_tools():
     for name in ("pipewire", "pipewire-pulse", "pw-cli", "pw-dump", "wireplumber"):
         if not shutil.which(name):
             missing.append("%s on PATH" % name)
-    for name in ("listener", "listener-meta", "listener-nexus", "listener-translator"):
+    for name in ("listener", "listener-meta", "listener-pair", "listener-nexus", "listener-nexus-engine",
+                 "listener-translator"):
         if not os.path.exists(os.path.join(BIN, name)):
             missing.append("%s in LISTENER_BIN_DIR" % name)
     if missing:
         raise SystemExit("missing: " + "; ".join(missing))
-    if len(os.path.join(SOCKS, "xdg", "nexus", PLACE, "listener-translator.sock").encode()) > 107:
+    if len(os.path.join(SOCKS, "xdg", "nexus", PLACE, "listener-meta-translator.sock").encode()) > 107:
         raise SystemExit("LISTENER_RIG_SOCK is too long for Unix socket paths: " + SOCK)
 
 
@@ -129,7 +153,9 @@ class Rig:
     def __init__(self, label):
         self.label = label
         self.procs = {}
-        self.nexus = None
+        self.pair = None
+        self.pair_starts = 0
+        self.capacity = 64
         self.dbus_pid = None
         self.pulse_pid = None
         self.nexus_env = {}
@@ -154,7 +180,7 @@ class Rig:
             os.makedirs(d, exist_ok=True)
         os.makedirs(RT_ROOT, mode=0o700, exist_ok=True)
         os.chmod(RT_ROOT, 0o700)
-        with open(os.path.join(RUN, "config", "nexus", "listener-nexus.datom"), "w") as f:
+        with open(os.path.join(RUN, "config", "nexus", CLIENT_CONFIGURATION), "w") as f:
             f.write("{ %s }\n" % PLACE)
         with open(KEY_FILE, "w") as f:
             f.write(KEY + "\n")
@@ -328,62 +354,146 @@ class Rig:
         self.receipt(event="spawn", name=name, pid=p.pid, argv=argv)
         return p
 
-    def start_translator(self):
-        sock = os.path.join(RUNTIME, "listener-translator.sock")
-        place = "{ %s %s %s }" % (PLACE, RUNTIME, STATE)
-        p = self.proc("translator", [os.path.join(BIN, "listener-translator"), place], service_env())
-        self.wait_path(sock, 20)
-        self.receipt(event="translator-up", pid=p.pid, socket=sock)
-        return p
-
-    def kill_translator(self, sig=signal.SIGKILL):
-        p = self.procs.get("translator")
-        if p and p.poll() is None:
-            os.kill(p.pid, sig)
-            p.wait(timeout=10)
-        self.receipt(event="translator-killed", signal=int(sig))
-        try:
-            os.unlink(os.path.join(RUNTIME, "listener-translator.sock"))
-        except FileNotFoundError:
-            pass
-
-    def nexus_argv(self, verb, capacity, config=None):
-        place = "{ %s %s %s }" % (PLACE, RUNTIME, STATE)
+    # The pair: one launcher, the Nexus and the Translator its children.
+    def nexus_executable(self, verb, capacity, config):
+        """Write the Nexus executable the launcher is given: a one-line wrapper, since the launcher
+        passes it no argument and the Startup is its argument. Its environment is the Nexus's own
+        (the clean environment and the interposer variables of nexus_env), so the Translator and
+        the launcher never receive them."""
         if verb == "Create":
-            datom = "Create.{ %s %d %s }" % (place, capacity, config)
+            startup = "Create.{ %d %s }" % (capacity, config)
         else:
-            datom = "Open.{ %s %d }" % (place, capacity)
-        return [os.path.join(BIN, "listener-nexus"), datom]
-
-    def start_nexus(self, verb, capacity=64, config=None):
-        argv = self.nexus_argv(verb, capacity, config)
-        self.receipt(event="nexus-argv", argv=argv)
-        environment = clean_env()
+            startup = "Open.%d" % capacity
+        directory = os.path.join(RUN, "pair")
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, "nexus-%d.sh" % self.pair_starts)
+        environment = dict(clean_env())
         environment.update(self.nexus_env)
-        p = self.proc("nexus-%s-%d" % (verb.lower(), len(self.procs)), argv, environment)
-        self.nexus = p
-        self.wait_path(os.path.join(RUNTIME, "listener.sock"), 20)
-        self.receipt(event="nexus-up", pid=p.pid, verb=verb, capacity=capacity)
+        assignments = " ".join(shlex.quote("%s=%s" % item) for item in sorted(environment.items()))
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nexec %s -i %s %s %s\n" % (
+                shlex.quote(shutil.which("env")), assignments,
+                shlex.quote(os.path.join(BIN, "listener-nexus")), shlex.quote(startup)))
+        os.chmod(path, 0o755)
+        return path, startup
+
+    def pair_argv(self, nexus_executable):
+        place = "{ %s %s %s }" % (PLACE, RUNTIME, STATE)
+        return [os.path.join(BIN, "listener-pair"), place, nexus_executable,
+                os.path.join(BIN, "listener-translator")] + [str(n) for n in LAUNCH_INTEGERS]
+
+    @staticmethod
+    def socket_identities():
+        """Each socket file now in the runtime directory, by name: its device, inode and change time."""
+        found = {}
+        for name in SOCKET_NAMES:
+            try:
+                st = os.lstat(os.path.join(RUNTIME, name))
+            except FileNotFoundError:
+                continue
+            found[name] = (st.st_dev, st.st_ino, st.st_ctime_ns)
+        return found
+
+    def start_pair(self, verb, capacity=64, config=None):
+        """Start the Nexus (Create or Open) and the Translator together, and wait for the four sockets.
+        A socket a stopped pair left behind is not one of them: each must be bound anew by this start."""
+        left = self.socket_identities()
+        self.pair_starts += 1
+        self.capacity = capacity
+        executable, startup = self.nexus_executable(verb, capacity, config)
+        argv = self.pair_argv(executable)
+        self.receipt(event="pair-argv", argv=argv, startup=startup)
+        p = self.proc("pair-%d" % self.pair_starts, argv, service_env())
+        self.pair = p
+        end = now() + PAIR_START_SECONDS
+        while True:
+            bound = self.socket_identities()
+            missing = [n for n in SOCKET_NAMES if n not in bound or bound[n] == left.get(n)]
+            if not missing:
+                break
+            if p.poll() is not None:
+                raise RuntimeError("the pair ended (%s) before its sockets %s appeared; log: %s"
+                                   % (p.returncode, missing, self.log_tail("pair-%d" % self.pair_starts)))
+            if now() > end:
+                raise RuntimeError("timeout waiting %ds for sockets %s; log: %s"
+                                   % (PAIR_START_SECONDS, missing, self.log_tail("pair-%d" % self.pair_starts)))
+            time.sleep(0.05)
+        self.receipt(event="pair-up", pid=p.pid, verb=verb, capacity=capacity,
+                     nexus=self.nexus_pid(), translator=self.translator_pid())
         return p
+
+    def log_tail(self, name, size=800):
+        try:
+            return open(os.path.join(LOGS, name + ".log"), "rb").read()[-size:].decode("utf-8", "replace")
+        except OSError:
+            return ""
+
+    def pair_children(self):
+        """The launcher's children, by pid: {pid: comm}. A process name the kernel truncates to 15 bytes."""
+        found = {}
+        if self.pair is None:
+            return found
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            try:
+                stat = open("/proc/%s/stat" % entry).read()
+                comm = stat[stat.index("(") + 1:stat.rindex(")")]
+                parent = int(stat[stat.rindex(")") + 2:].split()[1])
+            except (OSError, ValueError):
+                continue
+            if parent == self.pair.pid:
+                found[int(entry)] = comm
+        return found
+
+    def child_pid(self, prefix):
+        """The pid of the one pair child whose process name starts with prefix."""
+        matching = [pid for pid, comm in self.pair_children().items() if comm.startswith(prefix)]
+        if len(matching) != 1:
+            raise RuntimeError("expected one pair child named %s*, found %r" % (prefix, self.pair_children()))
+        return matching[0]
+
+    def nexus_pid(self):
+        # The wrapper execs listener-nexus, which execs listener-nexus-engine: one process, whose name
+        # the kernel truncates to "listener-nexus-". Only that process is ever signalled as the Nexus.
+        return self.child_pid("listener-nexus")
+
+    def translator_pid(self):
+        return self.child_pid("listener-transl")
+
+    def wait_pair_ended(self, timeout=30):
+        """Wait for the launcher to end after one of its children did; the launcher stops the other
+        child before it ends, so no child outlives it. Returns its exit status."""
+        p = self.pair
+        try:
+            rc = p.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            self.receipt(event="pair-did-not-end", children=self.pair_children())
+            raise RuntimeError("the pair did not end within %ds of one side's death; children %r; log: %s"
+                               % (timeout, self.pair_children(), self.log_tail("pair-%d" % self.pair_starts)))
+        # The sockets the pair leaves are kept: the next start must replace them itself.
+        self.receipt(event="pair-ended", rc=rc, log=self.log_tail("pair-%d" % self.pair_starts, 300))
+        return rc
+
+    def kill_side(self, side, pid, sig):
+        os.kill(pid, sig)
+        self.receipt(event="%s-killed" % side, pid=pid, signal=int(sig))
+        return self.wait_pair_ended()
 
     def kill_nexus(self, sig=signal.SIGKILL):
-        # The launcher listener-nexus execs listener-nexus-engine: the same process, whose name the
-        # kernel truncates to 15 bytes ("listener-nexus-"). The kill is refused for any other process.
-        p = self.nexus
-        comm = None
-        if os.path.exists("/proc/%d/comm" % p.pid):
-            comm = open("/proc/%d/comm" % p.pid).read().strip()
-        if comm is not None and not comm.startswith("listener-nexus"):
-            raise RuntimeError("refusing to signal pid %d: it is %r, not the Nexus" % (p.pid, comm))
-        if p.poll() is None:
-            os.kill(p.pid, sig)
-            p.wait(timeout=15)
-        self.receipt(event="nexus-killed", pid=p.pid, comm=comm, signal=int(sig))
-        for name in ("listener.sock", "listener-meta.sock"):
-            try:
-                os.unlink(os.path.join(RUNTIME, name))
-            except FileNotFoundError:
-                pass
+        """Kill the Nexus, then wait for the launcher to stop the Translator and end."""
+        return self.kill_side("nexus", self.nexus_pid(), sig)
+
+    def kill_translator(self, sig=signal.SIGKILL):
+        """Kill the Translator, then wait for the launcher to stop the Nexus and end."""
+        return self.kill_side("translator", self.translator_pid(), sig)
+
+    def stop_pair(self, sig=signal.SIGTERM):
+        """Tell the launcher to end, which stops both children."""
+        if self.pair is not None and self.pair.poll() is None:
+            os.kill(self.pair.pid, sig)
+            self.receipt(event="pair-told", signal=int(sig))
+            return self.wait_pair_ended()
 
     def wait_path(self, path, timeout):
         end = now() + timeout
@@ -463,6 +573,15 @@ class Rig:
     # ---------- teardown ----------
     def teardown(self):
         self.release_all_gates()
+        try:
+            self.stop_pair()
+        except Exception as error:
+            self.receipt(event="pair-stop-failed", error=str(error))
+            for pid in self.pair_children():
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
         for name, p in list(self.procs.items()):
             if p.poll() is None:
                 try:

@@ -3,179 +3,20 @@ use listener_memory::{
     CreatingMemory, Error, ExecutingMemory, InspectingMemory, MemoryDefinition, OpeningMemory,
     operations::*, state::Audio,
 };
+use matrix_engine::{Engine, EngineOpen, SchemaVersion};
 use meta_signal_listener::Set;
 use signal_listener::JobChange;
 use tempfile::TempDir;
 
-// These constructors are test fixtures, not production entry points or clocks.
-fn configuration(sequence: Sequence) -> Configuration {
-    Configuration {
-        backend_vector: vec![backend("speech", "model")],
-        order: Order(vec![BackendName("speech".into())]),
-        delivery: Delivery::Kept,
-        sequence,
-        audio_kept: AudioKept(Retention::Forever),
-        text_kept: TextKept(Retention::Forever),
-        term_vector: Vec::new(),
-        kilobits: Kilobits(24),
-        source: Source::Named(SourceName("fixture.monitor".into())),
-        history_length: HistoryLength(20),
-        paste_program: PasteProgram(Program("/fixture/paste".into())),
-        copy_program: CopyProgram(Program("/fixture/copy".into())),
-        secret_program: SecretProgram(Program("/fixture/secret".into())),
-        audio_directory: AudioDirectory(Directory("/fixture/audio-before".into())),
-        live_directory: LiveDirectory(Directory("/fixture/live-before".into())),
-        segmenting: Segmenting {
-            quiet: Quiet(Decibels(-50)),
-            pause: Pause(Milliseconds(600)),
-            longest: Longest(Seconds(30)),
-            joiner: Joiner(Text(" ".into())),
-        },
-        stall: Stall(Seconds(5)),
-        reopenings: Reopenings(3),
-        start_deadline: StartDeadline(Seconds(2)),
-        desktop_deadline: DesktopDeadline(Seconds(5)),
-        budget: Budget(translator::DatomReadingBudget {
-            reading_steps: translator::ReadingSteps(1024),
-            reading_depth: translator::ReadingDepth(64),
-        }),
-        recording_settings: RecordingSettings {
-            pulse_server: PulseServer::Named(AudioServerAddress(
-                "unix:/tmp/listener-test-pulse/s".into(),
-            )),
-            pulse_application_name: PulseApplicationName("fixture".into()),
-            sample_rate: SampleRate(48000),
-            channels: Channels::Mono,
-            capture_fragment_bytes: CaptureFragmentBytes(3840),
-            capture_buffer_bytes: CaptureBufferBytes(15360),
-            pending_pcm_frames: PendingPcmFrames(9600),
-            opus_frame_duration: OpusFrameDuration::TwentyMilliseconds,
-            opus_application: OpusApplication::Voice,
-            bitrate_control: BitrateControl::Variable,
-            encoding_complexity: EncodingComplexity(5),
-            audio_signal: AudioSignal::Voice,
-            audio_bandwidth: AudioBandwidth::Fullband,
-            discontinuous_transmission: DiscontinuousTransmission::Disabled,
-            forward_error_correction: ForwardErrorCorrection::Disabled,
-            expected_packet_loss: ExpectedPacketLoss(0),
-            page_packets: PagePackets(1),
-            audio_durability: AudioDurability::SyncEachPage,
-            gap_handling: GapHandling::Interrupt,
-        },
-    }
-}
-fn backend(name: &str, model: &str) -> Backend {
-    Backend {
-        backend_name: BackendName(name.into()),
-        protocol: Protocol::OpenAiTranscription,
-        service_address: ServiceAddress("https://fixture.invalid".into()),
-        model_name: ModelName(model.into()),
-        secret_entry: SecretEntry("fixture/key".into()),
-        language: Language("en".into()),
-        instruction: Instruction("transcribe".into()),
-        timeout: Timeout(Seconds(30)),
-    }
-}
-// The Memory record's kernel table and key, used by fixtures that build a store by hand.
-const TABLE: &str = "listener-state";
-const KEY: &str = "state";
+mod support;
+use support::*;
+
+// The Matrix store's own file name. Listener 1.1.0's file, `listener.memory`, sits beside it.
+const STORE: &str = "listener.matrix";
 fn definition(directory: &TempDir) -> MemoryDefinition {
     MemoryDefinition {
-        path: directory.path().join("new-memory.redb"),
-        table_name: TABLE,
-        record_key: "state".into(),
+        path: directory.path().join(STORE),
     }
-}
-fn request(input: Input, moment: i64, id: Option<&str>) -> Execution {
-    Execution {
-        input,
-        moment: Moment(moment),
-        job_id_option: id.map(|id| JobId(id.into())),
-    }
-}
-fn execute(
-    memory: &listener_memory::Memory,
-    input: Input,
-    moment: i64,
-    id: Option<&str>,
-) -> Committed {
-    memory.execute(request(input, moment, id)).unwrap()
-}
-fn start(memory: &listener_memory::Memory, id: &str, moment: i64) -> Fresh_Data {
-    let result = execute(
-        memory,
-        Input::Turn(Options {
-            delivery_option: None,
-            backend_name_vector_option: None,
-        }),
-        moment,
-        Some(id),
-    );
-    assert_eq!(
-        result.changes.job_change_vector,
-        vec![JobChange::JobState(JobState {
-            job_id: JobId(id.into()),
-            state: State::Recording
-        })]
-    );
-    let Output::Turning(Turning::Fresh(fresh)) = result.output else {
-        panic!("fresh recording expected")
-    };
-    assert_eq!(fresh.audio_location.job_id, JobId(id.into()));
-    fresh
-}
-fn stop(memory: &listener_memory::Memory, id: &str) {
-    assert_eq!(
-        execute(
-            memory,
-            Input::Turn(Options {
-                delivery_option: None,
-                backend_name_vector_option: None
-            }),
-            0,
-            None
-        )
-        .output,
-        Output::Turning(Turning::Running(JobId(id.into())))
-    );
-}
-fn hearing(id: &str, text: &str) -> Input {
-    Input::Record(Record_Data {
-        job_id: JobId(id.into()),
-        hearing: Hearing::Heard(Heard_Data {
-            transcript: Transcript {
-                backend_name: BackendName("speech".into()),
-                provider_id_option: None,
-                text: Text(text.into()),
-            },
-            try_vector: Vec::new(),
-        }),
-    })
-}
-fn heard(memory: &listener_memory::Memory, id: &str, text: &str) -> Next {
-    let result = execute(memory, hearing(id, text), 0, None);
-    let Output::Next(next) = result.output else {
-        panic!("next expected")
-    };
-    next
-}
-fn finishing(id: &str) -> Input {
-    Input::Finish(Finish_Data {
-        job_id: JobId(id.into()),
-        handing: Handing::Kept,
-    })
-}
-fn finish(memory: &listener_memory::Memory, id: &str) -> Next {
-    let Output::Next(next) = execute(memory, finishing(id), 0, None).output else {
-        panic!("next expected")
-    };
-    next
-}
-fn ready_id(next: Next) -> String {
-    let Next::Deliverable(ready) = next else {
-        panic!("deliverable expected")
-    };
-    ready.job_id.0
 }
 fn create(directory: &TempDir, sequence: Sequence) -> listener_memory::Memory {
     definition(directory)
@@ -225,45 +66,6 @@ fn job<'record>(
         .find(|job| job.job_id.0 == id)
         .expect("job present")
 }
-// The exact change record a commit is expected to report: each changed job's new state, then
-// each job that left Memory as Forgotten; no Set unless one applied.
-fn changes(states: &[(&str, State)], forgotten: &[&str]) -> Changes {
-    Changes {
-        job_change_vector: states
-            .iter()
-            .map(|(id, state)| {
-                JobChange::JobState(JobState {
-                    job_id: JobId((*id).into()),
-                    state: state.clone(),
-                })
-            })
-            .chain(
-                forgotten
-                    .iter()
-                    .map(|id| JobChange::Forgotten(JobId((*id).into()))),
-            )
-            .collect(),
-        set_option: None,
-    }
-}
-fn changed(
-    memory: &listener_memory::Memory,
-    input: Input,
-    moment: i64,
-    id: Option<&str>,
-    expected: Changes,
-) -> Output {
-    let committed = execute(memory, input, moment, id);
-    assert_eq!(committed.changes, expected);
-    committed.output
-}
-// A query or refusal: no reported change and no altered durable state.
-fn observe(memory: &listener_memory::Memory, input: Input, moment: i64) -> Output {
-    let before = memory.inspect().unwrap();
-    let output = changed(memory, input, moment, None, changes(&[], &[]));
-    assert_eq!(memory.inspect().unwrap(), before);
-    output
-}
 fn apply(memory: &listener_memory::Memory, set: Set) {
     let committed = execute(memory, Input::Apply(set.clone()), 0, None);
     assert_eq!(
@@ -277,33 +79,6 @@ fn apply(memory: &listener_memory::Memory, set: Set) {
         }
     );
 }
-fn settings(memory: &listener_memory::Memory) -> Configuration {
-    let Output::Configuration(configuration) = observe(memory, Input::Settings, 0) else {
-        panic!("configuration expected")
-    };
-    configuration
-}
-fn import(memory: &listener_memory::Memory, id: &str, moment: i64, text: &str) {
-    let committed = execute(
-        memory,
-        Input::Import(Import_Data {
-            moment: Moment(moment),
-            text: Text(text.into()),
-        }),
-        moment,
-        Some(id),
-    );
-    assert_eq!(committed.output, Output::Imported(JobId(id.into())));
-    assert_eq!(committed.changes, changes(&[(id, State::Delivered)], &[]));
-}
-// Records, hears and delivers one job; callers leave no other job waiting before it.
-fn capture(memory: &listener_memory::Memory, id: &str, moment: i64, text: &str) -> Fresh_Data {
-    let fresh = start(memory, id, moment);
-    stop(memory, id);
-    assert_eq!(ready_id(heard(memory, id, text)), id);
-    assert_eq!(finish(memory, id), Next::Nothing);
-    fresh
-}
 fn exhaust(memory: &listener_memory::Memory, id: &str, tries: Vec<Try>) -> Committed {
     execute(
         memory,
@@ -315,6 +90,7 @@ fn exhaust(memory: &listener_memory::Memory, id: &str, tries: Vec<Try>) -> Commi
         None,
     )
 }
+
 #[cfg(feature = "datom")]
 fn decode<T: datom_codec::Composing>(text: &str) -> Result<T, datom_codec::Error> {
     use datom_codec::{Actualizing, Budget, Potential};
@@ -714,52 +490,6 @@ fn restart_returns_only_the_accepted_work_plan_and_normalizes_recording() {
     assert_eq!(
         observe(&reopened, Input::Find(JobId("waiting".into())), 4),
         Output::Finding(Finding::Ready(ready("waiting", "ready", Delivery::Kept)))
-    );
-}
-
-#[test]
-fn kernel_rollback_and_schema_mismatch_are_real_persistence_boundaries() {
-    let directory = TempDir::new().unwrap();
-    let path = directory.path().join("kernel.redb");
-    let table: memory::Table<&str, Text> = memory::Table::new("fixture");
-    let kernel = memory::Memory::open_with_schema(
-        &path,
-        &memory::Schema {
-            version: memory::SchemaVersion::new(1),
-        },
-    )
-    .unwrap();
-    kernel
-        .write(|transaction| table.insert(transaction, "value", &Text("committed".into())))
-        .unwrap();
-    let failed: memory::Result<()> = kernel.write(|transaction| {
-        table.insert(transaction, "value", &Text("aborted".into()))?;
-        Err(std::io::Error::other("fixture rollback").into())
-    });
-    assert!(failed.is_err());
-    drop(kernel);
-    let kernel = memory::Memory::open_with_schema(
-        &path,
-        &memory::Schema {
-            version: memory::SchemaVersion::new(1),
-        },
-    )
-    .unwrap();
-    assert_eq!(
-        kernel
-            .read(|transaction| table.get(transaction, "value"))
-            .unwrap(),
-        Some(Text("committed".into()))
-    );
-    drop(kernel);
-    assert!(
-        memory::Memory::open_with_schema(
-            &path,
-            &memory::Schema {
-                version: memory::SchemaVersion::new(2)
-            }
-        )
-        .is_err()
     );
 }
 
@@ -1716,7 +1446,6 @@ enum Folding {
     IgnoresForgotten,
     DropsFailedAndCancelled,
 }
-type JobView = std::collections::BTreeMap<String, State>;
 fn fold(folding: Folding, mut jobs: JobView, change: &JobChange) -> JobView {
     match change {
         JobChange::JobState(job) => {
@@ -2068,13 +1797,6 @@ fn datom_spells_term_and_backend_settings_by_their_contract_names() {
 fn name(text: &str) -> BackendName {
     BackendName(text.into())
 }
-fn definition_at(path: &std::path::Path) -> MemoryDefinition {
-    MemoryDefinition {
-        path: path.to_path_buf(),
-        table_name: TABLE,
-        record_key: KEY.into(),
-    }
-}
 fn configured(sequence: Sequence, backends: &[&str], order: &[&str]) -> Configuration {
     Configuration {
         backend_vector: backends.iter().map(|text| backend(text, "model")).collect(),
@@ -2111,245 +1833,21 @@ fn trial(backends: Vec<Backend>) -> Output {
         reopenings: Reopenings(3),
     })
 }
-fn schema(version: u32) -> memory::Schema {
-    memory::Schema {
-        version: memory::SchemaVersion::new(version),
-    }
-}
-// Writes a Memory record into a kernel store by hand, as a fixture for states the public
-// operations cannot reach.
+// Writes a Memory record into a Matrix store by hand, as a fixture for states the public
+// operations cannot reach: it replaces the record when there is one, asserts it otherwise.
 fn write_record(path: &std::path::Path, record: &listener_memory::state::Record) {
-    let kernel = memory::Memory::open_with_schema(path, &schema(2)).unwrap();
-    let table: memory::Table<&str, listener_memory::state::Record> = memory::Table::new(TABLE);
-    kernel
-        .write(|transaction| table.insert(transaction, KEY, record))
-        .unwrap();
-}
-fn kernel_record(path: &std::path::Path) -> Option<listener_memory::state::Record> {
-    let kernel = memory::Memory::open_with_schema(path, &schema(2)).unwrap();
-    let table: memory::Table<&str, listener_memory::state::Record> = memory::Table::new(TABLE);
-    kernel
-        .read(|transaction| table.get(transaction, KEY))
-        .unwrap()
-}
-fn standing(memory: &listener_memory::Memory) -> std::collections::BTreeMap<String, State> {
-    let Output::Standing(jobs) = observe(memory, Input::Pending, 0) else {
-        panic!("pending jobs expected")
+    let (engine, table) = forged_engine(path, KERNEL_SCHEMA).unwrap();
+    let commit = engine.begin_atomic_commit();
+    let commit = if engine_record(&engine, table).unwrap().is_some() {
+        commit.mutate(table, record.clone())
+    } else {
+        commit.assert(table, record.clone())
     };
-    let map: std::collections::BTreeMap<_, _> = jobs
-        .iter()
-        .map(|job| (job.job_id.0.clone(), job.state.clone()))
-        .collect();
-    assert_eq!(map.len(), jobs.len(), "a job listed twice: {jobs:?}");
-    map
+    engine.commit_atomic(commit).unwrap();
 }
-
-// The creation crash fixture. A child process runs one creator under a file-size limit, so
-// the kernel kills it with SIGXFSZ, or refuses its write, wherever the store's file outgrows
-// the limit; the limit doubles from 512 bytes until a creation completes. The kernel
-// preallocates about a mebibyte when it first opens a file, so the fixture's configuration
-// carries about three mebibytes of terms: the record's commit must then grow the file again,
-// and one limit ends the child after the schema stamp and before the record commits. The
-// "producer" creator is CreatingMemory::create; the "direct" creator is a deliberately wrong
-// one that stamps the kernel schema at the final path and commits the record after it, as the
-// pre-repair open did. A crash after the record commits and before publication grows no file
-// and is out of this fixture's reach.
-const CREATION_PATH: &str = "LISTENER_TESTS_CREATION_PATH";
-const CREATOR: &str = "LISTENER_TESTS_CREATOR";
-const SIGXFSZ: i32 = 25;
-const REFUSED_WRITE: i32 = 70;
-fn crash_configuration() -> Configuration {
-    Configuration {
-        term_vector: (0..48)
-            .map(|index| Term(format!("{index:02}{}", "t".repeat(65_536))))
-            .collect(),
-        ..configuration(Sequence::AsReady)
-    }
-}
-// What a kernel file holds, read without the Listener's open.
-#[derive(Debug, PartialEq)]
-enum Stage {
-    Unstamped,
-    StampedOnly,
-    Recorded,
-    Damaged,
-}
-fn stage(path: &std::path::Path) -> Stage {
-    if std::fs::metadata(path).unwrap().len() == 0 {
-        return Stage::Unstamped;
-    }
-    let Ok(kernel) = memory::Memory::open_with_schema(path, &schema(2)) else {
-        return Stage::Damaged;
-    };
-    let table: memory::Table<&str, listener_memory::state::Record> = memory::Table::new(TABLE);
-    match kernel.read(|transaction| table.get(transaction, KEY)) {
-        Ok(Some(_)) => Stage::Recorded,
-        Ok(None) => Stage::StampedOnly,
-        Err(_) => Stage::Damaged,
-    }
-}
-#[derive(Debug, PartialEq)]
-enum FinalPath {
-    Absent,
-    Complete,
-    Incomplete(Stage),
-}
-fn final_path(path: &std::path::Path) -> FinalPath {
-    match std::fs::symlink_metadata(path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => FinalPath::Absent,
-        Err(error) => panic!("final path unreadable: {error}"),
-        Ok(_) => match stage(path) {
-            Stage::Recorded => match definition_at(path).open() {
-                Ok(memory) if settings(&memory) == crash_configuration() => FinalPath::Complete,
-                _ => FinalPath::Incomplete(Stage::Recorded),
-            },
-            other => FinalPath::Incomplete(other),
-        },
-    }
-}
-#[derive(Debug, PartialEq)]
-enum Ending {
-    Completed,
-    Killed,
-    RefusedWrite,
-}
-#[derive(Debug)]
-struct CreationRun {
-    blocks: u64,
-    ending: Ending,
-    final_path: FinalPath,
-    staged: Vec<Stage>,
-    parent: TempDir,
-}
-fn creation_runs(creator: &str) -> Vec<CreationRun> {
-    use std::os::unix::process::ExitStatusExt;
-    let executable = std::env::current_exe().unwrap();
-    let mut runs = Vec::new();
-    for exponent in 0..=20 {
-        let blocks = 1_u64 << exponent;
-        let parent = TempDir::new().unwrap();
-        let path = parent.path().join("state.memory");
-        let status = std::process::Command::new("/bin/sh")
-            .args([
-                "-c",
-                "ulimit -c 0; ulimit -f \"$1\" && exec \"$2\" --ignored --exact creation_child --test-threads 1",
-                "sh",
-            ])
-            .arg(blocks.to_string())
-            .arg(&executable)
-            .env(CREATION_PATH, &path)
-            .env(CREATOR, creator)
-            .current_dir(parent.path())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        // Any other ending (a panic among them) is the fixture failing, not a crash window.
-        let ending = match (status.code(), status.signal()) {
-            (Some(0), _) => Ending::Completed,
-            (Some(REFUSED_WRITE), _) => Ending::RefusedWrite,
-            (None, Some(SIGXFSZ)) => Ending::Killed,
-            _ => panic!("creation child ended otherwise at {blocks} blocks: {status}"),
-        };
-        let staged = std::fs::read_dir(parent.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().path().join("state.memory"))
-            .filter(|staged| staged.is_file())
-            .map(|staged| stage(&staged))
-            .collect();
-        let completed = ending == Ending::Completed;
-        runs.push(CreationRun {
-            blocks,
-            ending,
-            final_path: final_path(&path),
-            staged,
-            parent,
-        });
-        if completed {
-            return runs;
-        }
-    }
-    panic!("no creation completed under any file-size limit: {runs:?}")
-}
-#[test]
-#[ignore = "child process of the creation crash fixture; its parent names the creator"]
-fn creation_child() {
-    let path = std::path::PathBuf::from(std::env::var_os(CREATION_PATH).unwrap());
-    let created = match std::env::var(CREATOR).unwrap().as_str() {
-        "producer" => definition_at(&path).create(crash_configuration()).is_ok(),
-        "direct" => {
-            let kernel = memory::Memory::open_with_schema(&path, &schema(2)).unwrap();
-            let table: memory::Table<&str, listener_memory::state::Record> =
-                memory::Table::new(TABLE);
-            let record = listener_memory::state::Record {
-                job_vector: Vec::new(),
-                configuration: crash_configuration(),
-                delivery_claim: listener_memory::state::DeliveryClaim(None),
-            };
-            kernel
-                .write(|transaction| table.insert(transaction, KEY, &record))
-                .is_ok()
-        }
-        creator => panic!("unknown creator {creator}"),
-    };
-    std::process::exit(if created { 0 } else { REFUSED_WRITE });
-}
-
-// RC1: an abrupt end during first creation leaves no final file, whether it comes before the
-// schema stamp or after it and before the record commits; a retry then creates a complete
-// store. Catches a creation that stamps the kernel schema or commits the record at the final
-// path (a crash leaves a stamped-only or empty file there, which every later open refuses),
-// one that publishes before the record is durable, and one whose interrupted staging blocks
-// a later creation.
-#[test]
-fn an_interrupted_creation_leaves_no_final_file_and_a_retry_creates_a_complete_store() {
-    let runs = creation_runs("producer");
-    for window in [Stage::Unstamped, Stage::StampedOnly] {
-        assert!(
-            runs.iter().any(|run| run.ending != Ending::Completed
-                && matches!(run.staged.as_slice(), [only] if *only == window)),
-            "the fixture did not interrupt staging at this window: {runs:?}"
-        );
-    }
-    for run in &runs {
-        let path = run.parent.path().join("state.memory");
-        if run.ending == Ending::Completed {
-            assert_eq!(run.final_path, FinalPath::Complete, "{run:?}");
-            continue;
-        }
-        assert_eq!(run.final_path, FinalPath::Absent, "{run:?}");
-        assert!(
-            matches!(definition_at(&path).open(), Err(Error::MissingStore)),
-            "after the run at {} blocks",
-            run.blocks
-        );
-        assert_eq!(final_path(&path), FinalPath::Absent);
-        let retried = definition_at(&path)
-            .create(configuration(Sequence::AsRecorded))
-            .unwrap();
-        start(&retried, "after", 1);
-        let state = retried.inspect().unwrap();
-        drop(retried);
-        let reopened = definition_at(&path).open().unwrap();
-        assert_eq!(reopened.inspect().unwrap(), state);
-        assert_eq!(settings(&reopened), configuration(Sequence::AsRecorded));
-    }
-}
-
-// The crash fixture's own discrimination: the same limits applied to the deliberately wrong
-// direct creator leave an empty and a stamped-only final file (the pre-repair failure shape),
-// so the fixture reaches the windows that matter and the test above cannot pass vacuously.
-#[test]
-fn the_creation_crash_fixture_catches_a_creator_that_writes_the_final_path() {
-    let runs = creation_runs("direct");
-    for window in [Stage::Unstamped, Stage::StampedOnly] {
-        let shape = FinalPath::Incomplete(window);
-        assert!(
-            runs.iter()
-                .any(|run| run.ending != Ending::Completed && run.final_path == shape),
-            "{runs:?}"
-        );
-    }
+fn stored_record(path: &std::path::Path) -> Option<listener_memory::state::Record> {
+    let (engine, table) = forged_engine(path, KERNEL_SCHEMA).unwrap();
+    engine_record(&engine, table).unwrap()
 }
 
 // RC1: a stamped-only final file (the pre-repair failure shape) is refused and never
@@ -2360,8 +1858,8 @@ fn the_creation_crash_fixture_catches_a_creator_that_writes_the_final_path() {
 #[test]
 fn a_stamped_only_mismatched_or_foreign_final_path_is_refused_and_left_as_it_was() {
     let directory = TempDir::new().unwrap();
-    let path = directory.path().join("stamped.memory");
-    drop(memory::Memory::open_with_schema(&path, &schema(2)).unwrap());
+    let path = directory.path().join("stamped.matrix");
+    drop(forged_engine(&path, KERNEL_SCHEMA).unwrap());
     for _ in 0..2 {
         assert!(matches!(
             definition_at(&path).open(),
@@ -2371,19 +1869,21 @@ fn a_stamped_only_mismatched_or_foreign_final_path_is_refused_and_left_as_it_was
             definition_at(&path).create(configuration(Sequence::AsReady)),
             Err(Error::StoreAlreadyExists)
         ));
-        assert_eq!(kernel_record(&path), None);
+        assert_eq!(stored_record(&path), None);
     }
 
-    let mismatched = directory.path().join("mismatched.memory");
-    drop(memory::Memory::open_with_schema(&mismatched, &schema(2)).unwrap());
+    // A file stamped with a kernel schema Listener's store does not carry.
+    let mismatched = directory.path().join("mismatched.matrix");
+    drop(Engine::open(EngineOpen::new(&mismatched, SchemaVersion::new(3))).unwrap());
     assert!(definition_at(&mismatched).open().is_err());
     assert!(matches!(
         definition_at(&mismatched).create(configuration(Sequence::AsReady)),
         Err(Error::StoreAlreadyExists)
     ));
-    assert!(memory::Memory::open_with_schema(&mismatched, &schema(2)).is_ok());
+    assert!(Engine::open(EngineOpen::new(&mismatched, SchemaVersion::new(3))).is_ok());
+    assert!(forged_engine(&mismatched, KERNEL_SCHEMA).is_err());
 
-    let foreign = directory.path().join("foreign.memory");
+    let foreign = directory.path().join("foreign.matrix");
     std::fs::write(&foreign, b"not a store\n").unwrap();
     assert!(definition_at(&foreign).open().is_err());
     assert!(matches!(
@@ -2392,7 +1892,7 @@ fn a_stamped_only_mismatched_or_foreign_final_path_is_refused_and_left_as_it_was
     ));
     assert_eq!(std::fs::read(&foreign).unwrap(), b"not a store\n");
 
-    let folder = directory.path().join("folder.memory");
+    let folder = directory.path().join("folder.matrix");
     std::fs::create_dir(&folder).unwrap();
     assert!(matches!(
         definition_at(&folder).open(),
@@ -2408,11 +1908,12 @@ fn a_stamped_only_mismatched_or_foreign_final_path_is_refused_and_left_as_it_was
 // RC1: competing creation cannot replace the winner. Catches a check-then-rename creation
 // (rename replaces the winner, so two creators succeed or the store holds a loser's
 // configuration), a create that opens an existing store as if it had created it, and a
-// loser that alters the winner's record.
+// loser that alters the winner's record. A loser is refused as StoreAlreadyExists, or as
+// StoreHeld while the winner holds the store's directory.
 #[test]
 fn concurrent_creations_publish_exactly_one_store_and_never_replace_it() {
     let directory = TempDir::new().unwrap();
-    let path = directory.path().join("raced.memory");
+    let path = directory.path().join("raced.matrix");
     let barrier = std::sync::Arc::new(std::sync::Barrier::new(8));
     let handles: Vec<_> = (0..8)
         .map(|index| {
@@ -2436,7 +1937,7 @@ fn concurrent_creations_publish_exactly_one_store_and_never_replace_it() {
     for (index, result) in &results {
         match result {
             Ok(_) => winners.push(*index),
-            Err(Error::StoreAlreadyExists) => {}
+            Err(Error::StoreAlreadyExists | Error::StoreHeld) => {}
             Err(error) => panic!("creator {index} failed otherwise: {error}"),
         }
     }
@@ -2466,7 +1967,7 @@ fn concurrent_creations_publish_exactly_one_store_and_never_replace_it() {
 fn open_of_a_missing_path_makes_nothing_and_a_refused_create_leaves_nothing() {
     let directory = TempDir::new().unwrap();
     let nested = directory.path().join("absent").join("deeper");
-    let path = nested.join("state.memory");
+    let path = nested.join("state.matrix");
     assert!(matches!(
         definition_at(&path).open(),
         Err(Error::MissingStore)
@@ -2895,9 +2396,9 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
         Set::RecordingSettings(settings)
     };
     let budget = |steps: i64, depth: i64| {
-        Set::Budget(translator::DatomReadingBudget {
-            reading_steps: translator::ReadingSteps(steps),
-            reading_depth: translator::ReadingDepth(depth),
+        Set::Budget(TextBudget {
+            node_limit: NodeLimit(steps),
+            depth_limit: DepthLimit(depth),
         })
     };
     let timed = |seconds: i64| {
@@ -2971,9 +2472,9 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
     assert_eq!(configuration.history_length, HistoryLength(0));
     assert_eq!(
         configuration.budget,
-        Budget(translator::DatomReadingBudget {
-            reading_steps: translator::ReadingSteps(1),
-            reading_depth: translator::ReadingDepth(1),
+        Budget(TextBudget {
+            node_limit: NodeLimit(1),
+            depth_limit: DepthLimit(1),
         })
     );
     assert_eq!(
@@ -3055,7 +2556,7 @@ fn paths_must_be_absolute_and_pulse_names_nonempty_without_nul_on_create_and_set
     );
 
     let directory = TempDir::new().unwrap();
-    let refused_create = directory.path().join("refused").join("state.memory");
+    let refused_create = directory.path().join("refused").join("state.matrix");
     for set in &refused {
         assert!(
             matches!(
@@ -3086,7 +2587,7 @@ fn paths_must_be_absolute_and_pulse_names_nonempty_without_nul_on_create_and_set
         drop(memory);
         memory = reopen(&directory);
         assert_eq!(settings(&memory), expected, "{set:?}");
-        let accepted_create = directory.path().join("accepted").join("state.memory");
+        let accepted_create = directory.path().join("accepted").join("state.matrix");
         let created = definition_at(&accepted_create)
             .create(configured_with(configuration(Sequence::AsReady), &set))
             .unwrap();
@@ -3212,7 +2713,7 @@ fn requeue_refuses_in_progress_jobs_with_their_state_and_answers_terminal_jobs_b
 }
 
 // RC4 priority: a job both in progress and without audio answers InProgress. No public
-// operation reaches that state, so the record is written into the kernel store by hand and
+// operation reaches that state, so the record is written into the Matrix store by hand and
 // opened. Catches the pre-repair order, which answered NoAudio before testing state.
 #[test]
 fn in_progress_takes_priority_over_missing_audio_for_requeue() {
@@ -3897,222 +3398,6 @@ fn removing_a_backend_keeps_the_rest_of_the_configured_order_in_its_order() {
     );
 }
 
-// The failed-commit fixture. A child process opens an existing store under a file-size limit
-// near its size, with SIGXFSZ ignored, and imports a text far larger than the limit, so the
-// kernel's commit fails with EFBIG. The child answers whether execute reported the commit.
-const COMMIT_PATH: &str = "LISTENER_TESTS_COMMIT_PATH";
-const FAILED_COMMIT: i32 = 71;
-#[test]
-#[ignore = "child process of the failed-commit fixture; its parent names the store"]
-fn commit_child() {
-    let path = std::path::PathBuf::from(std::env::var_os(COMMIT_PATH).unwrap());
-    let memory = definition_at(&path).open().unwrap();
-    let result = memory.execute(request(
-        Input::Import(Import_Data {
-            moment: Moment(9),
-            text: Text("x".repeat(16 << 20)),
-        }),
-        9,
-        Some("large"),
-    ));
-    std::process::exit(if result.is_ok() { 0 } else { FAILED_COMMIT });
-}
-
-// A commit the kernel refuses escapes as an error and changes nothing: execute returns no
-// Committed (so no change reaches a subscriber) and the store reopens exactly as it was, still
-// committing. Catches an execute that ignores the kernel's write result and reports the
-// changes anyway, and a failed commit that leaves the store damaged or partly written.
-#[test]
-fn a_commit_the_kernel_refuses_reports_nothing_and_leaves_the_store_as_it_was() {
-    let directory = TempDir::new().unwrap();
-    let path = directory.path().join("state.memory");
-    let memory = definition_at(&path)
-        .create(configuration(Sequence::AsReady))
-        .unwrap();
-    capture(&memory, "kept", 1, "kept text");
-    start(&memory, "active", 2);
-    let state = memory.inspect().unwrap();
-    drop(memory);
-    let blocks = std::fs::metadata(&path).unwrap().len() / 512 + 16;
-    let status = std::process::Command::new("/bin/sh")
-        .args([
-            "-c",
-            "ulimit -c 0; trap '' XFSZ; ulimit -f \"$1\" && exec \"$2\" --ignored --exact commit_child --test-threads 1",
-            "sh",
-        ])
-        .arg(blocks.to_string())
-        .arg(std::env::current_exe().unwrap())
-        .env(COMMIT_PATH, &path)
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(FAILED_COMMIT), "{status}");
-    let memory = definition_at(&path).open().unwrap();
-    assert_eq!(memory.inspect().unwrap(), state);
-    assert_eq!(
-        standing(&memory),
-        JobView::from([("active".to_string(), State::Recording)])
-    );
-    import(&memory, "after", 3, "after text");
-}
-
-// The publication crash fixture: the creation child runs under strace, which kills it with
-// SIGKILL on entry to the chosen invocation of one system call, so the call never runs. The
-// sweep kills at every linkat (publication is a hard link), every fsync (the staged file's
-// sync, then the parent directory's after the link) and every fdatasync (the kernel's
-// commits), until a run completes.
-#[derive(Debug)]
-struct InjectedRun {
-    syscall: &'static str,
-    invocation: u32,
-    ending: Ending,
-    final_path: FinalPath,
-    staged: Vec<Stage>,
-    parent: TempDir,
-}
-fn injected_runs(creator: &str, syscall: &'static str) -> Vec<InjectedRun> {
-    use std::os::unix::process::ExitStatusExt;
-    let executable = std::env::current_exe().unwrap();
-    let mut runs = Vec::new();
-    for invocation in 1..=64 {
-        let parent = TempDir::new().unwrap();
-        let path = parent.path().join("state.memory");
-        let status = std::process::Command::new("strace")
-            .args(["-f", "-qq", "-o", "/dev/null"])
-            .arg(format!("--trace={syscall}"))
-            .arg(format!("--inject={syscall}:signal=KILL:when={invocation}"))
-            .arg(&executable)
-            .args([
-                "--ignored",
-                "--exact",
-                "creation_child",
-                "--test-threads",
-                "1",
-            ])
-            .env(CREATION_PATH, &path)
-            .env(CREATOR, creator)
-            .current_dir(parent.path())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .status()
-            .unwrap();
-        let ending = match (status.code(), status.signal()) {
-            (Some(0), _) => Ending::Completed,
-            (None, Some(9)) | (Some(137), _) => Ending::Killed,
-            _ => panic!(
-                "creation child under strace ended otherwise at {syscall} {invocation}: {status}"
-            ),
-        };
-        let staged = std::fs::read_dir(parent.path())
-            .unwrap()
-            .map(|entry| entry.unwrap().path().join("state.memory"))
-            .filter(|staged| staged.is_file())
-            .map(|staged| stage(&staged))
-            .collect();
-        let completed = ending == Ending::Completed;
-        let final_path = final_path(&path);
-        // The sweep's own record, shown by the check that runs it with --nocapture.
-        eprintln!(
-            "{creator} {syscall} {invocation}: {ending:?}, final {final_path:?}, staged {staged:?}"
-        );
-        runs.push(InjectedRun {
-            syscall,
-            invocation,
-            ending,
-            final_path,
-            staged,
-            parent,
-        });
-        if completed {
-            return runs;
-        }
-    }
-    panic!("no creation completed under {syscall} injection: {runs:?}")
-}
-
-// RC1, the window a file-size limit cannot reach: a process killed after the record commits
-// and before publication, or after publication and before the directory sync (the executor's
-// own seam for it, store.rs's exit_after_initial_commit, is a private unit test and is not
-// reachable from here; strace kills the real create at the system call instead). Every killed
-// creation leaves the final path absent (open answers MissingStore and a retry creates a
-// complete store) or complete (it opens with the created configuration and commits); never
-// stamped-only, empty or damaged. The sweep must show both windows: a kill at linkat with the
-// staged file Recorded and the final path absent, and a kill after the link with the final path
-// complete. Catches a creation that links or renames before the record commits, one that
-// publishes an incomplete file, and one whose interrupted staging blocks a later creation.
-// Needs strace, so it is ignored here and run by the flake's publication-crash check.
-#[test]
-#[ignore = "needs strace; run by checks.publication-crash"]
-fn a_crash_after_the_record_commits_and_before_publication_leaves_the_final_path_absent_or_complete()
- {
-    let runs: Vec<InjectedRun> = ["linkat", "fsync", "fdatasync"]
-        .into_iter()
-        .flat_map(|syscall| injected_runs("producer", syscall))
-        .collect();
-    assert!(
-        runs.iter().any(|run| run.syscall == "linkat"
-            && run.ending == Ending::Killed
-            && run.final_path == FinalPath::Absent
-            && run.staged == [Stage::Recorded]),
-        "no kill between the record's commit and publication: {runs:?}"
-    );
-    assert!(
-        runs.iter()
-            .any(|run| run.ending == Ending::Killed && run.final_path == FinalPath::Complete),
-        "no kill after publication: {runs:?}"
-    );
-    for run in &runs {
-        let path = run.parent.path().join("state.memory");
-        match run.final_path {
-            FinalPath::Absent => {
-                assert_ne!(
-                    run.ending,
-                    Ending::Completed,
-                    "{} {} completed without publishing",
-                    run.syscall,
-                    run.invocation
-                );
-                assert!(
-                    matches!(definition_at(&path).open(), Err(Error::MissingStore)),
-                    "{run:?}"
-                );
-                let retried = definition_at(&path)
-                    .create(configuration(Sequence::AsRecorded))
-                    .unwrap();
-                start(&retried, "after", 1);
-                let state = retried.inspect().unwrap();
-                drop(retried);
-                assert_eq!(
-                    definition_at(&path).open().unwrap().inspect().unwrap(),
-                    state
-                );
-            }
-            FinalPath::Complete => {
-                let memory = definition_at(&path).open().unwrap();
-                import(&memory, "after", 1, "after text");
-                let state = memory.inspect().unwrap();
-                drop(memory);
-                assert_eq!(
-                    definition_at(&path).open().unwrap().inspect().unwrap(),
-                    state
-                );
-            }
-            FinalPath::Incomplete(_) => panic!("an incomplete final path: {run:?}"),
-        }
-    }
-    // The fixture's own discrimination: the deliberately wrong direct creator, killed at its
-    // kernel commits, leaves an incomplete final path, so the sweep reaches a window that
-    // matters and the assertions above cannot pass vacuously.
-    assert!(
-        injected_runs("direct", "fdatasync")
-            .iter()
-            .any(|run| run.ending == Ending::Killed
-                && matches!(run.final_path, FinalPath::Incomplete(_))),
-        "the sweep never caught the direct creator"
-    );
-}
-
 /// The runtime harness must never silently fall back to the host microphone.  This fixture-level
 /// guard is intentionally independent of Listener's capture implementation: it proves every
 /// test configuration names both an isolated Pulse server and a non-default source.
@@ -4172,89 +3457,226 @@ fn live_stream_samples_precede_end_marker() {
     assert!(end.is_file());
 }
 
-#[test]
-fn schema_one_store_is_upgraded_whole_to_realtime_schema_two() {
+// Store files the previous Listeners wrote, committed as bytes (fixtures/README.md). A test
+// copies one into a directory of its own as `listener.memory`, the name those Listeners gave
+// it, and opens `listener.matrix` beside it.
+fn written_store(fixture: &str) -> (TempDir, std::path::PathBuf) {
     let directory = TempDir::new().unwrap();
-    let path = directory.path().join("listener.memory");
-    listener_schema_one_fixture::write_store(&path, TABLE, KEY);
+    let legacy = directory.path().join("listener.memory");
+    std::fs::copy(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures")
+            .join(fixture)
+            .join("listener.memory"),
+        &legacy,
+    )
+    .unwrap();
+    (directory, legacy)
+}
 
-    let current = definition_at(&path).open().unwrap();
-    let after = current.inspect().unwrap();
-    assert_eq!(after.delivery_claim.0, Some(JobId("kept".into())));
-    assert_eq!(after.job_vector.len(), 2);
-    let kept = after
-        .job_vector
-        .iter()
-        .find(|x| x.job_id.0 == "kept")
-        .unwrap();
-    assert_eq!(kept.live_location_option, None);
-    assert_eq!(kept.transcript_vector[0].text, Text("kept text".into()));
-    assert_eq!(kept.try_vector.len(), 1);
-    let imported = after
-        .job_vector
-        .iter()
-        .find(|x| x.job_id.0 == "imported")
-        .unwrap();
-    assert!(matches!(imported.audio, Audio::Erased));
-    assert_eq!(imported.imported_text.0, Some(Text("imported text".into())));
-    assert_eq!(
-        after.configuration.live_directory.0,
-        after.configuration.audio_directory.0
-    );
-    let realtime = after
-        .configuration
-        .backend_vector
-        .iter()
-        .find(|x| x.backend_name.0 == "realtime")
-        .unwrap();
-    assert!(matches!(
-        &realtime.protocol,
-        Protocol::OpenAiRealtimeTranscription(Streaming {
-            sample_rate: SampleRate(24000),
-            chunk: Chunk(Milliseconds(100)),
-            shortest: Shortest(Milliseconds(100))
-        })
-    ));
-    assert_eq!(
-        after.configuration.segmenting,
-        Segmenting {
+// The configuration the Listener 1.1.0 store was written with, spelled out here on its own: the
+// 1.1.0 writer (fixtures/README.md) wrote it with 1.1.0's types, this is the current types'
+// reading of it.
+fn written_configuration() -> Configuration {
+    Configuration {
+        backend_vector: vec![Backend {
+            backend_name: BackendName("realtime".into()),
+            protocol: Protocol::OpenAiRealtimeTranscription(Streaming {
+                sample_rate: SampleRate(24000),
+                chunk: Chunk(Milliseconds(100)),
+                shortest: Shortest(Milliseconds(100)),
+            }),
+            service_address: ServiceAddress("wss://realtime.invalid".into()),
+            model_name: ModelName("m".into()),
+            secret_entry: SecretEntry("k".into()),
+            language: Language("en".into()),
+            instruction: Instruction("verbatim".into()),
+            timeout: Timeout(Seconds(13)),
+        }],
+        order: Order(vec![BackendName("realtime".into())]),
+        delivery: Delivery::Kept,
+        sequence: Sequence::AsRecorded,
+        audio_kept: AudioKept(Retention::Forever),
+        text_kept: TextKept(Retention::Forever),
+        term_vector: vec![Term("Listener".into())],
+        kilobits: Kilobits(24),
+        source: Source::Named(SourceName("fixture.monitor".into())),
+        history_length: HistoryLength(20),
+        paste_program: PasteProgram(Program("/p".into())),
+        copy_program: CopyProgram(Program("/c".into())),
+        secret_program: SecretProgram(Program("/s".into())),
+        audio_directory: AudioDirectory(Directory("/a".into())),
+        live_directory: LiveDirectory(Directory("/l".into())),
+        segmenting: Segmenting {
             quiet: Quiet(Decibels(-50)),
             pause: Pause(Milliseconds(600)),
             longest: Longest(Seconds(30)),
-            joiner: Joiner(Text(" ".into()))
-        }
-    );
-    assert_eq!(after.configuration.stall, Stall(Seconds(5)));
-    assert_eq!(after.configuration.reopenings, Reopenings(3));
-    assert_eq!(
-        after.configuration.start_deadline,
-        StartDeadline(Seconds(2))
-    );
-    assert_eq!(
-        after.configuration.desktop_deadline,
-        DesktopDeadline(Seconds(5))
-    );
-    drop(current);
-    memory::Memory::open_with_schema(&path, &schema(2)).unwrap();
+            joiner: Joiner(Text(" ".into())),
+        },
+        stall: Stall(Seconds(5)),
+        reopenings: Reopenings(3),
+        start_deadline: StartDeadline(Seconds(2)),
+        desktop_deadline: DesktopDeadline(Seconds(5)),
+        budget: Budget(TextBudget {
+            node_limit: NodeLimit(1024),
+            depth_limit: DepthLimit(64),
+        }),
+        recording_settings: RecordingSettings {
+            pulse_server: PulseServer::Default,
+            pulse_application_name: PulseApplicationName("fixture".into()),
+            sample_rate: SampleRate(48000),
+            channels: Channels::Mono,
+            capture_fragment_bytes: CaptureFragmentBytes(3840),
+            capture_buffer_bytes: CaptureBufferBytes(15360),
+            pending_pcm_frames: PendingPcmFrames(9600),
+            opus_frame_duration: OpusFrameDuration::TwentyMilliseconds,
+            opus_application: OpusApplication::Voice,
+            bitrate_control: BitrateControl::Variable,
+            encoding_complexity: EncodingComplexity(5),
+            audio_signal: AudioSignal::Voice,
+            audio_bandwidth: AudioBandwidth::Fullband,
+            discontinuous_transmission: DiscontinuousTransmission::Disabled,
+            forward_error_correction: ForwardErrorCorrection::Disabled,
+            expected_packet_loss: ExpectedPacketLoss(0),
+            page_packets: PagePackets(1),
+            audio_durability: AudioDurability::SyncEachPage,
+            gap_handling: GapHandling::Interrupt,
+        },
+    }
 }
 
-#[test]
-fn future_and_malformed_schema_stores_are_refused_without_mutation() {
-    let directory = TempDir::new().unwrap();
-    let future = directory.path().join("future.memory");
-    drop(memory::Memory::open_with_schema(&future, &schema(3)).unwrap());
-    let future_before = std::fs::read(&future).unwrap();
-    assert!(definition_at(&future).open().is_err());
-    assert_eq!(std::fs::read(&future).unwrap(), future_before);
+// Everything the 1.1.0 writer did, read back: job "kept" (a turn at 100, interrupted at 101,
+// heard at 102 with three tries) and job "imported" (an import at 103 of a text from 90), the
+// delivery claim the hearing left on "kept", and the configuration. `Unanswered` was variant 1
+// of the old `Unobserved` and is variant 2 now: it must come back as `Unanswered`, not as the
+// `Rejected` the same byte would read as.
+fn written_record() -> listener_memory::state::Record {
+    use listener_memory::state::{DeliveryClaim, ImportedText, Job, Record};
+    let configuration = written_configuration();
+    let realtime = || BackendName("realtime".into());
+    Record {
+        job_vector: vec![
+            Job {
+                job_id: JobId("kept".into()),
+                moment: Moment(100),
+                state: State::Waiting,
+                delivery: Delivery::Kept,
+                backend_name_vector: vec![realtime()],
+                transcript_vector: vec![Transcript {
+                    backend_name: BackendName("file".into()),
+                    provider_id_option: Some(ProviderId("provider-1".into())),
+                    text: Text("kept text".into()),
+                }],
+                try_vector: vec![
+                    Try {
+                        backend_name: realtime(),
+                        failing: Failing::Unobserved(nexus::Unobserved::Unanswered),
+                    },
+                    Try {
+                        backend_name: realtime(),
+                        failing: Failing::Unobserved(nexus::Unobserved::Unsubmitted),
+                    },
+                    Try {
+                        backend_name: realtime(),
+                        failing: Failing::Failure(Failure("closed".into())),
+                    },
+                ],
+                handing_option: None,
+                audio: Audio::Kept(Directory("/a".into())),
+                live_location_option: Some(LiveLocation {
+                    directory: Directory("/l".into()),
+                    job_id: JobId("kept".into()),
+                }),
+                recording_settings: configuration.recording_settings.clone(),
+                imported_text: ImportedText(None),
+            },
+            Job {
+                job_id: JobId("imported".into()),
+                moment: Moment(90),
+                state: State::Delivered,
+                delivery: Delivery::Kept,
+                backend_name_vector: Vec::new(),
+                transcript_vector: Vec::new(),
+                try_vector: Vec::new(),
+                handing_option: Some(Handing::Kept),
+                audio: Audio::Erased,
+                live_location_option: None,
+                recording_settings: configuration.recording_settings.clone(),
+                imported_text: ImportedText(Some(Text("imported text".into()))),
+            },
+        ],
+        configuration,
+        delivery_claim: DeliveryClaim(Some(JobId("kept".into()))),
+    }
+}
 
-    let malformed = directory.path().join("malformed.memory");
-    let kernel = memory::Memory::open_with_schema(&malformed, &schema(1)).unwrap();
-    let table: memory::Table<&str, String> = memory::Table::new(TABLE);
-    kernel
-        .write(|tx| table.insert(tx, KEY, &"not a Listener Record".into()))
-        .unwrap();
-    drop(kernel);
-    let malformed_before = std::fs::read(&malformed).unwrap();
-    assert!(definition_at(&malformed).open().is_err());
-    assert_eq!(std::fs::read(&malformed).unwrap(), malformed_before);
+// The scenario the port must prove: a store a Listener 1.1.0 wrote is opened by the current
+// Listener and read back whole, the 1.1.0 file is left as it was, and the second open reads the
+// engine's own record: the state changed between the two opens is what the second open reads,
+// where a second import of the 1.1.0 row would bring back the two jobs only.
+#[test]
+fn a_store_written_by_listener_1_1_0_is_opened_and_read_back_whole() {
+    let (directory, legacy) = written_store("listener-1.1.0");
+    let before = std::fs::read(&legacy).unwrap();
+    assert!(!directory.path().join(STORE).exists());
+
+    let memory = definition(&directory).open().unwrap();
+    assert_eq!(memory.inspect().unwrap(), written_record());
+    assert_eq!(memory.path().unwrap(), directory.path().join(STORE));
+    assert!(directory.path().join(STORE).is_file());
+    assert_eq!(std::fs::read(&legacy).unwrap(), before);
+
+    import(&memory, "later", 200, "later text");
+    let changed_record = memory.inspect().unwrap();
+    assert_eq!(changed_record.job_vector.len(), 3);
+    drop(memory);
+
+    let reopened = definition(&directory).open().unwrap();
+    assert_eq!(reopened.inspect().unwrap(), changed_record);
+    drop(reopened);
+    // The 1.1.0 file is never written: not by the first open, the change, or the second open.
+    assert_eq!(std::fs::read(&legacy).unwrap(), before);
+}
+
+// A store is created beside nothing: with a 1.1.0 file there, it already exists.
+#[test]
+fn create_beside_a_listener_1_1_0_store_is_refused_and_writes_nothing() {
+    let (directory, legacy) = written_store("listener-1.1.0");
+    let before = std::fs::read(&legacy).unwrap();
+    assert!(matches!(
+        definition(&directory).create(configuration(Sequence::AsReady)),
+        Err(Error::StoreAlreadyExists)
+    ));
+    assert!(!directory.path().join(STORE).exists());
+    assert_eq!(std::fs::read(&legacy).unwrap(), before);
+}
+
+// A store a Listener 1.0.x wrote (kernel schema 1), a store of a later kernel schema and a
+// 1.1.0-shaped store whose row is not a Listener record are each refused: the open reports an
+// error, leaves the file byte for byte as it was, and leaves no Matrix copy that the next open
+// would trust over the file. A 1.0.x store must pass through Listener 1.1.0 first. The files
+// are the bytes the writer made (fixtures/README.md).
+#[test]
+fn a_schema_one_future_or_malformed_store_is_refused_and_left_byte_for_byte_unchanged() {
+    for fixture in ["schema-one", "future-schema", "malformed-row"] {
+        let (directory, legacy) = written_store(fixture);
+        let before = std::fs::read(&legacy).unwrap();
+        for _ in 0..2 {
+            assert!(
+                definition(&directory).open().is_err(),
+                "{fixture} was not refused"
+            );
+            assert_eq!(std::fs::read(&legacy).unwrap(), before, "{fixture}");
+            assert!(!directory.path().join(STORE).exists(), "{fixture}");
+        }
+        assert!(
+            matches!(
+                definition(&directory).create(configuration(Sequence::AsReady)),
+                Err(Error::StoreAlreadyExists)
+            ),
+            "{fixture}"
+        );
+        assert_eq!(std::fs::read(&legacy).unwrap(), before, "{fixture}");
+        assert!(!directory.path().join(STORE).exists(), "{fixture}");
+    }
 }

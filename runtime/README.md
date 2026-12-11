@@ -12,8 +12,10 @@ PRIVATE_CAPTURE_CHECK=<path> EMISSION_PROBE=<path> LISTENER_BIN_DIR=<dir> PULSE_
 PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh NAME...    # named scenarios
 ```
 
-- `LISTENER_BIN_DIR` holds `listener`, `listener-meta`, `listener-nexus` and `listener-translator`,
-  built from the candidate source (the packaged `bin/` of the candidate build works).
+- `LISTENER_BIN_DIR` holds `listener`, `listener-meta`, `listener-pair`, `listener-nexus`,
+  `listener-nexus-engine` and `listener-translator`, built from the candidate source (the packaged
+  `bin/` of the candidate build works). `listener-nexus` execs `listener-nexus-engine` from its own
+  directory, so the two stay together.
 - `PULSE_BIN_DIR` holds `paplay`, `parecord` and `pactl`.
 - Also on `PATH`: `python3` (standard library only), `dbus-daemon`, `opusinfo` (opus-tools), and
   `ffmpeg` or `opusdec` for the independent oracle, plus `pipewire`, `pipewire-pulse`, `pw-cli`, `pw-dump`
@@ -25,6 +27,36 @@ PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/
   directory under `TMPDIR`), `LISTENER_RIG_SOCK_ROOT` (where the short socket directory is made;
   default `XDG_RUNTIME_DIR`), `PYTHON`.
 
+## How the stack is launched
+
+The Nexus and the Translator are started together by the pair launcher, never one by one:
+
+```sh
+listener-pair '{ rig <runtime> <state> }' <nexus-executable> <translator-executable> \
+  70000 8388608 25 1048576 64     # frame deadline ms, frame capacity bytes, retry delay ms, text node limit, text depth limit
+```
+
+The five integers are the rig's own test data, named once in `rig/rig.py`. The launcher prepares
+the place, starts both executables with a piped standard input, writes each its bootstrap, and
+waits; when either ends it stops the other and ends, and SIGTERM or SIGINT stops both. It passes
+the Nexus executable no argument, so the rig writes it as a one-line wrapper in the scenario's
+private `pair/` directory, `exec env -i <the Nexus's environment> <bin>/listener-nexus '<Startup>'`,
+the Startup being `Create.{ <capacity> <configuration> }` or `Open.<capacity>`. The wrapper
+carries the Nexus's own environment (and, for the recording-edge scenarios, the `LD_PRELOAD`
+interposer), so neither reaches the launcher or the Translator. The translator executable is
+`<bin>/listener-translator`.
+
+A running pair has four sockets in `<runtime>`: `listener.sock` and `listener-meta.sock` (the
+Nexus's), `listener-translator.sock` and `listener-meta-translator.sock` (the Translator's two text
+lanes). There is no separate emission socket: emissions go to `listener-translator.sock`. The clients
+find the place through `$XDG_CONFIG_HOME/nexus/listener.datom`, `{ rig }`.
+
+Because one side's death ends the other, a scenario that killed one side kills it, waits for the
+launcher to end and starts the pair again with `Open`. The sockets the ended pair left are not
+removed: the new pair must replace them itself, and the rig waits for all four to be bound anew.
+The Nexus is found as the launcher's child named `listener-nexus*`, the Translator as its child
+named `listener-transl*`; a signal goes to nothing else.
+
 Each scenario runs in its own process and is torn down before the next starts. The kernel assigns
 fresh loopback ports, so stale fixtures cannot satisfy another scenario's readiness probe.
 
@@ -32,18 +64,18 @@ fresh loopback ports, so stale fixtures cannot satisfy another scenario's readin
 
 | Part | Grade | Note |
 | --- | --- | --- |
-| Nexus, Translator, `listener`, `listener-meta`, the Memory state machine, delivery claims, recovery | exercised | Built binaries, real processes, real sockets |
+| The pair launcher, Nexus, Translator, `listener`, `listener-meta`, the Memory state machine, delivery claims, recovery | exercised | Built binaries, real processes, real sockets |
 | Capture and Opus encoding, the kept file | exercised for encoding | The source is the only monitor in a private PipeWire graph, not a microphone |
 | OpenAI and Gemini HTTP | client exercised | The service is a protocol-shaped loopback fixture |
 | The transcription result | stand-in | The fixture decodes the uploaded Opus with an independent oracle and answers with the utterance ids |
 | The credential | stand-in | A program prints a fixed fixture key. It is not a credential |
 | Paste and copy | spawning and standard input exercised | The desktop is a sink that writes receipts; a gate holds it blocked on demand |
 | Notification | the D-Bus call exercised | The service is a fixture that accepts, refuses or answers with a wrong type |
-| Process death | exercised | `SIGKILL`, not power loss |
+| Process death | exercised | `SIGKILL` of one side of the pair, not power loss; the launcher then stops the other side with SIGTERM |
 
 The judges are not only the Listener's own output: the kept file (`opusinfo` and the oracle), the
 uploaded bytes (sha256), the fixture request and notify logs, the desk receipts, the Jobs view,
-the subscriber's frames, and the store file.
+and the subscriber's frames. The rig never reads the store file.
 
 ## Scenarios
 
@@ -53,9 +85,13 @@ the subscriber's frames, and the store file.
 | `missing_source_refused` | A named source absent from the private graph is refused without falling through to hardware |
 | `live_capture_artifacts` | Synthetic source samples reach the live file unchanged, the end mark follows the last write, and kept Opus remains valid |
 | `realtime_out_of_order` | Real websocket commits may complete out of order but are joined in stream order; session configuration is exact |
+| `realtime_minimum_padding` | The configured provider minimum survives configuration, Matrix and the ordinary walk; the byte-level padding oracle is `emission_sessions` |
 | `realtime_reopen` | A dropped pending span is replayed byte-identically once after reconnect; a later distinct span remains distinct |
 | `realtime_interrupted_partial` | A provider closes after completing one span while recording continues; the completed prefix stays and the next backend follows only the remaining growing sound |
 | `realtime_partial_after_raw_failure` | After one live span completes, raw ENOSPC stalls that stream; completed text stays and the file backend receives only the suffix from kept Opus |
+| `realtime_partial_fallback` | Only a failed accepted span is retried; completed text and audio remain intact |
+| `realtime_partial_streaming_fallback` | A live fallback gets source samples, not the first adapter's padding |
+| `realtime_anonymous_short_fallback` | The provider's anonymous short-buffer refusal rejects only one commit |
 | `live_backend_fallback` | Live A fails mid-recording and live B catches up byte-identically from the stream's beginning before stop |
 | `live_stall_fallback` | A withheld live completion reaches its deadline and the completed-file backend succeeds without partial live text |
 | `nonblocking_next_recording` | A third press begins the next recording while the previous job is still hearing |
@@ -68,24 +104,25 @@ the subscriber's frames, and the store file.
 | `blocker` | Jobs waiting behind an occupied claim drain in recording order once the blocker is released |
 | `failure` | Fallback after HTTP 500, exhaustion keeps audio and Retranscribe delivers, zero candidates, non-loopback HTTP refused, malformed reply, missing credential |
 | `desktop_deadline` | A hung paste times out without replay or fallback copy; its child exits and the next job delivers normally |
-| `uncertain_paste_translator` | The Translator is killed mid-paste: the paste is settled Kept, no copy fallback, the orphaned paste completes once |
-| `uncertain_paste_nexus` | The Nexus is killed mid-paste: the claim is settled on Open, Jobs is empty, no replay |
-| `restart_settles_paste_nexus` | An unanswered paste is never replayed: three Nexus opens, each with the paste still blocked or released; the receipts stay at one invocation |
-| `restart_settles_paste_translator` | The same, with the Translator killed mid-paste and then three Nexus opens |
+| `uncertain_paste_translator` | The Translator is killed mid-paste (the launcher stops the Nexus and ends) and the pair is started again: Open settles the paste Kept, no copy fallback, the program left running completes once |
+| `uncertain_paste_nexus` | The Nexus is killed mid-paste (the launcher stops the Translator and ends) and the pair is started again: the claim is settled on Open, Jobs is empty, no replay, the program left running completes once |
+| `restart_settles_paste_nexus` | An unanswered paste is never replayed: three Nexus kills, each followed by an Open; the receipts stay at one invocation |
+| `restart_settles_paste_translator` | The same, with the Translator killed mid-paste first, then three Nexus kills |
 | `recall_after_unanswered_paste` | An explicit RecallJob and an explicit Recall each hand the retained text to the desk exactly once; a restart between them adds none |
 | `restart_drains_later_jobs` | The Waiting job behind an unanswered claim is delivered once after the open; the settled job is not replayed |
-| `restart_hearing` | The Nexus is killed mid-transcription: Open re-hears the job and delivers once; the stale reply adds nothing |
+| `restart_hearing` | The Nexus is killed mid-transcription and the pair is started again: Open re-hears the job and delivers once; the stale reply adds nothing |
 | `partial_capture` | The Nexus is killed mid-recording: the file fails `opusinfo` before Open, is repaired on Open, and its text is delivered once |
 | `cancel_capture_failure` | A missing source is refused; Cancel keeps job and audio; Retranscribe and its refusals |
 | `retention_audio`, `retention_text` | Audio and text expire independently; expired audio is removed at the next start; expired text is not recallable |
 | `subscribe_fold`, `subscribe_race` | A subscriber's fold equals the Jobs view, including after a subscription opened mid-flood |
 | `slow_subscriber_meta`, `slow_subscriber_ordinary` | A stopped subscriber past capacity converges by a replacement snapshot and misses no removal |
 | `notify_typed` | Accepted, refused and wrong-type notifications are judged by the service's own log; a refused notification does not stop the job settling |
-| `repeated_restart` | Three Open cycles on an idle store: no replay, history intact |
-| `unsubmitted` | The Translator is down while a recording runs: a read-only request is refused Unsubmitted; after it returns, the same job ends and delivers once |
+| `repeated_restart` | Three Open cycles on an idle store, after the Nexus is killed, after the Translator is killed and after the launcher is told to end (TERM), each start replacing the sockets the last pair left: no replay, history intact |
+| `unsubmitted` | The Translator is killed while a recording runs (the launcher stops the Nexus with it): with the pair down a read-only request reaches nothing; once the pair is started again, Open recovers the recording from its kept audio and delivers it once |
 | `failure_limits` | A backend slower than its timeout fails; a redirect is not followed |
 | `delivery_modes` | Paste failure falls back to copy; Copied uses only copy; Kept makes no desktop effect and the text stays recallable |
 | `refusals` | Typed refusals (unknown backend, no backend, nothing kept, no such job, invalid value) with no effect |
+| `emission_sessions` | Run by `emissions/direct.py`, not by `scenarios.py`: the pair is started with only the realtime fixture, and the probe sends `Listen` emissions straight to `listener-translator.sock`. It judges reopen with identical replay, out-of-order completions joined in stream order, exact minimum padding of the final short span, a silent tail not sent, the stall and deadline failures, a dropped caller closing the provider connection, a stalled handshake, a whole silent span sent nowhere, and missing audio. Its observations are in `emission_sessions.json` |
 
 ## Isolation
 
@@ -105,9 +142,12 @@ real unplug or sleep, power loss, or long runs. Those need a consented trial and
 this command.
 
 Build the independent sender with `cargo build --features datom --examples` in this test
-repository. For the full suite, set `EMISSION_PROBE` to that executable. Also
+repository. For the full suite, set `EMISSION_PROBE` to that executable. The probe is given the
+translator's socket (`EMISSION_SOCKET`), the lane timeout (`EMISSION_TIMEOUT_SECONDS`, set in
+`emissions/direct.py`) and the frame capacity (`EMISSION_FRAME_CAPACITY`, the rig's
+`FRAME_CAPACITY_BYTES`) beside its `Listen` fields. Also
 set `PRIVATE_CAPTURE_CHECK` to the sibling `private_capture` executable: the recording
 preflight decodes the actual meta reply and checks its typed server and source. To
 run only its loopback session checks, name `emission_sessions` on the same
-command. This case sends Listen directly to the real translator: no recording
+command. This case sends Listen directly to the real translator of a pair: no recording
 or audio server is opened. Its observations are in `emission_sessions.json`.
