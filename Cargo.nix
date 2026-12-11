@@ -946,8 +946,8 @@ rec {
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "ad539dc55d422cfab57b18273f10209f9d4442a5";
-          sha256 = "13yq0030rzw7dyd782lr43dsgssfrg0jkaqxdxf1b218v8ryl98r";
+          rev = "da7298c7d3392b8b9fa61e18e9a0ff0cef115d13";
+          sha256 = "1zw624kfcc8xbwf828h6hqr6rx0104w9ni6s16wx5q87gks76a4n";
         };
         libName = "listener_emission";
         dependencies = [
@@ -1044,13 +1044,13 @@ rec {
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "1.2.0";
+        version = "1.2.2";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "ad539dc55d422cfab57b18273f10209f9d4442a5";
-          sha256 = "13yq0030rzw7dyd782lr43dsgssfrg0jkaqxdxf1b218v8ryl98r";
+          rev = "da7298c7d3392b8b9fa61e18e9a0ff0cef115d13";
+          sha256 = "1zw624kfcc8xbwf828h6hqr6rx0104w9ni6s16wx5q87gks76a4n";
         };
         libName = "listener_memory";
         dependencies = [
@@ -1107,7 +1107,7 @@ rec {
       };
       "listener-tests" = rec {
         crateName = "listener-tests";
-        version = "0.2.0";
+        version = "0.2.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "listener_tests";

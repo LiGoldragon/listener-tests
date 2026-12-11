@@ -5,6 +5,9 @@ in a child process under a file-size limit or a strace fault are `tests/kernel_r
 binary of its own so that no store test reopens a store beside a spawning thread) and runtime
 scenarios that run the built Listener binaries end to end (`runtime/`).
 
+Version 0.2.1 keeps the Listener 1.1.0 store fixture and its writer (`fixtures/writer-1.1.0`)
+here alone, with the scenarios that read them; Listener 1.2.2 no longer holds them.
+
 Version 0.2.0 tests Listener on the train: the store is the Matrix engine's file
 `listener.matrix` (opened and created through `listener_memory`), the emission lane is
 `nexus_serving::EmissionLane`, and `Set::Budget` takes `listener_library::TextBudget`.
@@ -17,7 +20,8 @@ the old crates carry `links = "signal"` and cannot share a lock with the train.
 
 - A store written by Listener 1.1.0 (`fixtures/listener-1.1.0/listener.memory`) is opened,
   read back whole, left byte for byte as it was, and read from the engine's own record on the
-  second open.
+  second open. Two first opens at once leave one winner and one StoreHeld refusal, and a refused
+  upgrade (a schema-2 file without the row) is retried from a corrected file.
 - A schema-1 store (Listener 1.0.x), a store of a later schema and a malformed row are refused
   and left byte for byte unchanged. A 1.0.x store passes through Listener 1.1.0 first.
 

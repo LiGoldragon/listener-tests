@@ -1,6 +1,6 @@
 [package]
 name = "listener-tests"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -25,8 +25,8 @@ rkyv = { version = "0.8", default-features = false, features = ["std", "bytechec
 tempfile = "3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro", "channel", "io", "sink"] }
 # listener-memory and listener-emission are one Listener source.
-listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "ad539dc55d422cfab57b18273f10209f9d4442a5", default-features = false }
-listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "ad539dc55d422cfab57b18273f10209f9d4442a5", default-features = false }
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "da7298c7d3392b8b9fa61e18e9a0ff0cef115d13", default-features = false }
+listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "da7298c7d3392b8b9fa61e18e9a0ff0cef115d13", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

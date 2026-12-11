@@ -1,0 +1,16 @@
+# Writes the Listener 1.1.0 store fixture (../listener-1.1.0/listener.memory)
+# with Listener 1.1.0's own listener-memory, on its own graph: signal 11 cannot
+# share a graph with the train (both carry links = "signal"), so this is not a
+# workspace member. See ../README.md.
+[package]
+name = "listener-1-1-0-store-writer"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+old_memory = { package = "listener-memory", git = "https://github.com/LiGoldragon/listener", rev = "44d56b9fe5990387d6a8b04fe22a5ec03939d02e", default-features = false }
+old_library = { package = "listener-library", git = "https://github.com/LiGoldragon/listener-library", rev = "4b267c0d55dcced27faa0d16daefaee004f71541", default-features = false }
+old_translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "20de3021418b1e0760dfdc0037a1940e42c8277a", default-features = false }
+old_nexus = { package = "nexus", git = "https://github.com/LiGoldragon/nexus", rev = "681a99ba307acd9cce6d5c120846072f1cedd814", default-features = false }

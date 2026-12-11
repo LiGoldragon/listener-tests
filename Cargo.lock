@@ -285,7 +285,7 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 [[package]]
 name = "listener-emission"
 version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=ad539dc55d422cfab57b18273f10209f9d4442a5#ad539dc55d422cfab57b18273f10209f9d4442a5"
+source = "git+https://github.com/LiGoldragon/listener?rev=da7298c7d3392b8b9fa61e18e9a0ff0cef115d13#da7298c7d3392b8b9fa61e18e9a0ff0cef115d13"
 dependencies = [
  "ethos-zero",
  "listener-library",
@@ -310,8 +310,8 @@ dependencies = [
 
 [[package]]
 name = "listener-memory"
-version = "1.2.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=ad539dc55d422cfab57b18273f10209f9d4442a5#ad539dc55d422cfab57b18273f10209f9d4442a5"
+version = "1.2.2"
+source = "git+https://github.com/LiGoldragon/listener?rev=da7298c7d3392b8b9fa61e18e9a0ff0cef115d13#da7298c7d3392b8b9fa61e18e9a0ff0cef115d13"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "listener-tests"
-version = "0.2.0"
+version = "0.2.1"
 dependencies = [
  "datom-codec",
  "futures-util",

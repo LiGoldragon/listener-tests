@@ -3651,6 +3651,68 @@ fn create_beside_a_listener_1_1_0_store_is_refused_and_writes_nothing() {
     assert_eq!(std::fs::read(&legacy).unwrap(), before);
 }
 
+// RC1: two first opens of one 1.1.0 store at once leave exactly one winner. The other is
+// refused as StoreHeld while the winner holds the store, and the winner holds the upgraded
+// record: both jobs and the configuration the 1.1.0 file carried. Catches an upgrade that lets
+// both opens import the row and copy the file, so that one replaces the other's matrix or both
+// report success, and a loser that alters the winner's record.
+#[test]
+fn two_first_opens_of_one_listener_1_1_0_store_leave_one_winner_with_the_whole_record() {
+    let (directory, legacy) = written_store("listener-1.1.0");
+    let before = std::fs::read(&legacy).unwrap();
+    let barrier = std::sync::Barrier::new(2);
+    // Both results are kept until the end, so that the winner holds its lock for as long as
+    // the other open can ask for it.
+    let results: Vec<Result<listener_memory::Memory, Error>> = std::thread::scope(|scope| {
+        let opens: Vec<_> = (0..2)
+            .map(|_| {
+                scope.spawn(|| {
+                    barrier.wait();
+                    definition(&directory).open()
+                })
+            })
+            .collect();
+        opens.into_iter().map(|open| open.join().unwrap()).collect()
+    });
+    let (won, refused): (Vec<_>, Vec<_>) = results.iter().partition(|result| result.is_ok());
+    assert_eq!(won.len(), 1);
+    assert!(matches!(refused[0], Err(Error::StoreHeld)));
+    assert!(directory.path().join(STORE).is_file());
+    assert_eq!(
+        won[0].as_ref().unwrap().inspect().unwrap(),
+        written_record()
+    );
+    drop(results);
+    assert_eq!(std::fs::read(&legacy).unwrap(), before);
+}
+
+// RC1: an upgrade the open refuses is not remembered. A schema-2 file without the 1.1.0 row is
+// refused as MissingRecord and leaves no Matrix copy; once the file is replaced by a corrected
+// one, the next open reads it afresh and imports both jobs. Catches a refused open that leaves
+// the engine's copy behind, so that the retry opens the empty copy and never reads the
+// corrected file.
+#[test]
+fn a_refused_upgrade_is_retried_from_a_corrected_listener_1_1_0_file() {
+    let directory = TempDir::new().unwrap();
+    let legacy = directory.path().join("listener.memory");
+    let matrix = directory.path().join(STORE);
+    drop(Engine::open(EngineOpen::new(&legacy, SchemaVersion::new(2))).unwrap());
+    let refused = definition(&directory).open();
+    assert!(
+        matches!(refused, Err(Error::MissingRecord)),
+        "{:?}",
+        refused.err()
+    );
+    assert!(!matrix.exists());
+    assert!(legacy.exists());
+
+    let (_fixture, corrected) = written_store("listener-1.1.0");
+    std::fs::copy(&corrected, &legacy).unwrap();
+    let memory = definition(&directory).open().unwrap();
+    assert_eq!(memory.inspect().unwrap(), written_record());
+    assert!(matrix.is_file());
+}
+
 // A store a Listener 1.0.x wrote (kernel schema 1), a store of a later kernel schema and a
 // 1.1.0-shaped store whose row is not a Listener record are each refused: the open reports an
 // error, leaves the file byte for byte as it was, and leaves no Matrix copy that the next open

@@ -8,7 +8,7 @@
     extraChecks = { pkgs, toolchain, check, ... }: {
       plain = check "listener-tests" [];
       fmt = pkgs.runCommand "listener-tests-format" { nativeBuildInputs = [ toolchain ]; } ''
-        rustfmt --edition 2024 --check ${./src}/lib.rs ${./tests}/scenarios.rs ${./tests}/kernel_refusals.rs ${./tests}/support/mod.rs ${./examples}/*.rs
+        rustfmt --edition 2024 --check ${./src}/lib.rs ${./tests}/scenarios.rs ${./tests}/kernel_refusals.rs ${./tests}/support/mod.rs ${./examples}/*.rs ${./fixtures}/writer-1.1.0/src/main.rs
         touch $out
       '';
       # The publication crash oracle kills the creation child under strace, so it runs here,
