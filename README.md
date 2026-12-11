@@ -5,6 +5,12 @@ in a child process under a file-size limit or a strace fault are `tests/kernel_r
 binary of its own so that no store test reopens a store beside a spawning thread) and runtime
 scenarios that run the built Listener binaries end to end (`runtime/`).
 
+Version 0.2.3 independently checks the composed greetings of Listener's
+ordinary and meta Nexus sockets: each includes its shared caller and payload
+contract namespaces, accepts the matching greeting and refuses the 1.2.0
+source-only greeting with its current digest. It pins the daemon libraries and
+both contracts from the one greeting cohort.
+
 Version 0.2.0 tests Listener on the train: the store is the Matrix engine's file
 `listener.matrix` (opened and created through `listener_memory`), the emission lane is
 `nexus_serving::EmissionLane`, and `Set::Budget` takes `listener_library::TextBudget`.
