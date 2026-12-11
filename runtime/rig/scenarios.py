@@ -678,6 +678,42 @@ def s_restart_hearing(rig, c):
     c.ok("the stale attempt's reply was received by the service path (its own reply is logged)", len(replies(rig)) >= 2, len(replies(rig)))
 
 
+def s_recovery_waits_for_translator(rig, c):
+    """Listener 1.2.3: the Nexus holds its recovery emissions until the Translator's public socket
+    listens. A job in hearing when the Nexus dies is recovered on Open; the pair is started with the
+    Translator late (a wrapper sleeps, then execs it), so a Nexus that did not wait would send its
+    emission to a Translator not yet bound: Unobserved::Unsubmitted, shown as "The translator could
+    not be reached." in a BackendFailed or Exhausted notification, the job Failed after every backend,
+    the text never delivered."""
+    stack(rig)
+    rig.set_http_plan(openai=[{"do": "delay", "ms": 8000, "then": {"do": "ok"}}])
+    a = record(rig, "rw", [3], label="rw")
+    until = time.time() + 15
+    while len(arrivals(rig, "openai")) < 1 and time.time() < until:
+        time.sleep(0.1)
+    m, out = jobs_map(rig)
+    c.ok("job is in flight (Transcribing) before the kill", m.get(a["job"]) == "Transcribing", out[:200])
+    rig.kill_nexus(signal.SIGKILL)
+    began = time.time()
+    rig.start_pair("Open", 64, translator_delay=R.TRANSLATOR_DELAY_SECONDS)
+    c.ok("the Translator bound its sockets only after its delay: the start waited for all four sockets",
+         time.time() - began >= R.TRANSLATOR_DELAY_SECONDS, round(time.time() - began, 2))
+    st = wait_job_gone_or_failed(rig, a["job"], timeout=40)
+    c.ok("the recovered job is transcribed and delivered (not Failed)", st == "gone", st)
+    time.sleep(1.5)  # a late notification or a second delivery would show by now
+    pastes = desk_received(rig, "paste")
+    c.ok("its text is delivered exactly once: one paste receipt carrying the utterance",
+         [d["text"] for d in pastes] == [expected_text([3])], [d["text"] for d in pastes])
+    c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0, len(desk_received(rig, "copy")))
+    unreachable = [n for n in rig.notify_log() if "could not be reached" in json.dumps(n)]
+    c.ok("no notification says the Translator could not be reached", not unreachable, unreachable)
+    rc, jobs_out, err = rig.listener("Jobs", label="rw-jobs")
+    rc, history_out, err = rig.listener("History", label="rw-history")
+    c.ok("the job's tries hold no Unsubmitted failure (Jobs and History)",
+         "Unsubmitted" not in jobs_out and "Unsubmitted" not in history_out,
+         {"jobs": jobs_out[:400], "history": history_out[:600]})
+
+
 def s_partial_capture(rig, c):
     """Kill the Nexus during a recording: the tail is repaired and the recording is heard on Open."""
     stack(rig)
@@ -1570,6 +1606,7 @@ SCENARIOS = {
     "uncertain_paste_translator": lambda r, c: s_restart_paste(r, c, "translator"),
     "uncertain_paste_nexus": lambda r, c: s_restart_paste(r, c, "nexus"),
     "restart_hearing": lambda r, c: s_restart_hearing(r, c),
+    "recovery_waits_for_translator": lambda r, c: s_recovery_waits_for_translator(r, c),
     "partial_capture": lambda r, c: s_partial_capture(r, c),
     "cancel_capture_failure": lambda r, c: s_cancel_and_capture_failure(r, c),
     "retention_audio": lambda r, c: s_retention(r, c, "audio"),

@@ -68,6 +68,9 @@ PAIR_START_SECONDS = 90
 # The four sockets of a running pair: the Nexus's two, then the Translator's two lanes.
 SOCKET_NAMES = ("listener.sock", "listener-meta.sock",
                 "listener-translator.sock", "listener-meta-translator.sock")
+# How long the delayed translator executable sleeps before it execs the real Translator, in seconds:
+# the scenario that proves a recovered Nexus holds its emissions until the Translator has bound.
+TRANSLATOR_DELAY_SECONDS = 2
 # The configuration file the clients read, `$XDG_CONFIG_HOME/nexus/<nexus-name>.datom`.
 CLIENT_CONFIGURATION = "listener.datom"
 # The kernel assigns each scenario process fresh loopback endpoints. A stale fixture
@@ -377,10 +380,26 @@ class Rig:
         os.chmod(path, 0o755)
         return path, startup
 
-    def pair_argv(self, nexus_executable):
+    def translator_executable(self, delay_seconds):
+        """The Translator executable the launcher is given. Without a delay it is the Translator itself.
+        With one it is a wrapper in the scenario's private pair/ directory that sleeps and then execs the
+        Translator, its arguments and standard input untouched: the Translator binds its sockets that
+        much later than the Nexus, and the process is named listener-transl* only after the exec."""
+        translator = os.path.join(BIN, "listener-translator")
+        if delay_seconds is None:
+            return translator
+        directory = os.path.join(RUN, "pair")
+        os.makedirs(directory, exist_ok=True)
+        path = os.path.join(directory, "translator-%d.sh" % self.pair_starts)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write("#!/bin/sh\nsleep %s\nexec %s \"$@\"\n" % (delay_seconds, shlex.quote(translator)))
+        os.chmod(path, 0o755)
+        return path
+
+    def pair_argv(self, nexus_executable, translator_executable=None):
         place = "{ %s %s %s }" % (PLACE, RUNTIME, STATE)
         return [os.path.join(BIN, "listener-pair"), place, nexus_executable,
-                os.path.join(BIN, "listener-translator")] + [str(n) for n in LAUNCH_INTEGERS]
+                translator_executable or os.path.join(BIN, "listener-translator")] + [str(n) for n in LAUNCH_INTEGERS]
 
     @staticmethod
     def socket_identities():
@@ -394,14 +413,16 @@ class Rig:
             found[name] = (st.st_dev, st.st_ino, st.st_ctime_ns)
         return found
 
-    def start_pair(self, verb, capacity=64, config=None):
+    def start_pair(self, verb, capacity=64, config=None, translator_delay=None):
         """Start the Nexus (Create or Open) and the Translator together, and wait for the four sockets.
-        A socket a stopped pair left behind is not one of them: each must be bound anew by this start."""
+        A socket a stopped pair left behind is not one of them: each must be bound anew by this start.
+        With translator_delay (seconds) the Translator is started late, through a sleeping wrapper; the
+        wait for the four sockets is the same, and the Translator is looked up only once they are bound."""
         left = self.socket_identities()
         self.pair_starts += 1
         self.capacity = capacity
         executable, startup = self.nexus_executable(verb, capacity, config)
-        argv = self.pair_argv(executable)
+        argv = self.pair_argv(executable, self.translator_executable(translator_delay))
         self.receipt(event="pair-argv", argv=argv, startup=startup)
         p = self.proc("pair-%d" % self.pair_starts, argv, service_env())
         self.pair = p

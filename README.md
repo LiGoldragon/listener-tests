@@ -5,6 +5,13 @@ in a child process under a file-size limit or a strace fault are `tests/kernel_r
 binary of its own so that no store test reopens a store beside a spawning thread) and runtime
 scenarios that run the built Listener binaries end to end (`runtime/`).
 
+Version 0.2.2 adds the runtime scenario `recovery_waits_for_translator`, which proves Listener
+1.2.3: a Nexus restarted with a job still in hearing sends no recovery emission before the
+Translator has bound. The pair is started with the Translator late (a wrapper sleeps, then execs it);
+the recovered job must be transcribed and delivered exactly once, with no "translator could not be
+reached" notification. Against 1.2.2 it fails: the job ends Failed and nothing is delivered. The crate pins Listener 1.2.3
+(2f9c8c1).
+
 Version 0.2.1 keeps the Listener 1.1.0 store fixture and its writer (`fixtures/writer-1.1.0`)
 here alone, with the scenarios that read them; Listener 1.2.2 no longer holds them.
 

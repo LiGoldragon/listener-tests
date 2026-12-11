@@ -111,6 +111,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `recall_after_unanswered_paste` | An explicit RecallJob and an explicit Recall each hand the retained text to the desk exactly once; a restart between them adds none |
 | `restart_drains_later_jobs` | The Waiting job behind an unanswered claim is delivered once after the open; the settled job is not replayed |
 | `restart_hearing` | The Nexus is killed mid-transcription and the pair is started again: Open re-hears the job and delivers once; the stale reply adds nothing |
+| `recovery_waits_for_translator` | The same recovery, with the Translator started late (a wrapper in `pair/` sleeps `TRANSLATOR_DELAY_SECONDS`, then execs it): the Nexus holds its recovery emissions until the Translator's socket listens, so the job is delivered once, is not Failed, and no "translator could not be reached" notification appears (Listener 1.2.3) |
 | `partial_capture` | The Nexus is killed mid-recording: the file fails `opusinfo` before Open, is repaired on Open, and its text is delivered once |
 | `cancel_capture_failure` | A missing source is refused; Cancel keeps job and audio; Retranscribe and its refusals |
 | `retention_audio`, `retention_text` | Audio and text expire independently; expired audio is removed at the next start; expired text is not recallable |
