@@ -209,6 +209,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "itoa"
+version = "1.0.19"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
+
+[[package]]
 name = "js-sys"
 version = "0.3.105"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -232,9 +238,35 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
+name = "listener-emission"
+version = "1.1.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=44d56b9fe5990387d6a8b04fe22a5ec03939d02e#44d56b9fe5990387d6a8b04fe22a5ec03939d02e"
+dependencies = [
+ "ethos-zero 30.0.1",
+ "listener-library 0.2.0",
+ "rkyv",
+]
+
+[[package]]
 name = "listener-library"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/listener-library?rev=5dbc60f59084a388bb0348d528b3da92bf53aedd#5dbc60f59084a388bb0348d528b3da92bf53aedd"
+source = "git+https://github.com/LiGoldragon/listener-library?rev=9233d4df04a95f0ddeadcea6133bc9593ff4b541#9233d4df04a95f0ddeadcea6133bc9593ff4b541"
+dependencies = [
+ "ethos-zero 30.0.1",
+ "futures-channel",
+ "futures-util",
+ "mio",
+ "nexus",
+ "rkyv",
+ "signal",
+ "tokio",
+ "translator 0.2.0 (git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585)",
+]
+
+[[package]]
+name = "listener-library"
+version = "0.2.0"
+source = "git+https://github.com/LiGoldragon/listener-library?rev=4b267c0d55dcced27faa0d16daefaee004f71541#4b267c0d55dcced27faa0d16daefaee004f71541"
 dependencies = [
  "datom-codec",
  "ethos-zero 30.0.1",
@@ -245,40 +277,68 @@ dependencies = [
  "rkyv",
  "signal",
  "tokio",
- "translator",
+ "translator 0.2.0 (git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a)",
 ]
 
 [[package]]
 name = "listener-memory"
 version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=aa812883f7f14693abd32072cbd378f15292dc26#aa812883f7f14693abd32072cbd378f15292dc26"
+source = "git+https://github.com/LiGoldragon/listener?rev=ecd10fb64e28598977731589089081c377742458#ecd10fb64e28598977731589089081c377742458"
 dependencies = [
- "datom-codec",
  "ethos-zero 30.0.1",
- "listener-library",
+ "listener-library 0.1.0",
  "memory",
- "meta-signal-listener",
+ "meta-signal-listener 1.0.0",
  "rkyv",
- "signal-listener",
+ "signal-listener 1.0.0",
  "tempfile",
 ]
 
 [[package]]
-name = "listener-tests"
+name = "listener-memory"
+version = "1.1.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=44d56b9fe5990387d6a8b04fe22a5ec03939d02e#44d56b9fe5990387d6a8b04fe22a5ec03939d02e"
+dependencies = [
+ "datom-codec",
+ "ethos-zero 30.0.1",
+ "listener-library 0.2.0",
+ "memory",
+ "meta-signal-listener 1.0.1",
+ "rkyv",
+ "serde",
+ "serde_json",
+ "signal-listener 1.0.1",
+ "tempfile",
+]
+
+[[package]]
+name = "listener-schema-one-fixture"
 version = "0.1.0"
+dependencies = [
+ "listener-library 0.1.0",
+ "listener-memory 0.1.0",
+ "translator 0.2.0 (git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585)",
+]
+
+[[package]]
+name = "listener-tests"
+version = "0.1.1"
 dependencies = [
  "datom-codec",
  "futures-util",
- "listener-library",
- "listener-memory",
+ "listener-emission",
+ "listener-library 0.2.0",
+ "listener-memory 1.1.0",
+ "listener-schema-one-fixture",
  "memory",
- "meta-signal-listener",
+ "meta-signal-listener 1.0.1",
  "nexus",
  "rkyv",
  "signal",
- "signal-listener",
+ "signal-listener 1.0.1",
  "tempfile",
- "translator",
+ "tokio",
+ "translator 0.2.0 (git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a)",
 ]
 
 [[package]]
@@ -306,14 +366,26 @@ dependencies = [
 [[package]]
 name = "meta-signal-listener"
 version = "1.0.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-listener?rev=e9d2730eb0aef21371a53516a8dca88a9988853c#e9d2730eb0aef21371a53516a8dca88a9988853c"
+source = "git+https://github.com/LiGoldragon/meta-signal-listener?rev=95f5bb95dce3beff77464165b023966706cc7b38#95f5bb95dce3beff77464165b023966706cc7b38"
+dependencies = [
+ "ethos-zero 30.0.1",
+ "listener-library 0.1.0",
+ "rkyv",
+ "signal",
+ "translator 0.2.0 (git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585)",
+]
+
+[[package]]
+name = "meta-signal-listener"
+version = "1.0.1"
+source = "git+https://github.com/LiGoldragon/meta-signal-listener?rev=dc23f20ac541e07c2f506a0315e5f884f6bdae70#dc23f20ac541e07c2f506a0315e5f884f6bdae70"
 dependencies = [
  "datom-codec",
  "ethos-zero 30.0.1",
- "listener-library",
+ "listener-library 0.2.0",
  "rkyv",
  "signal",
- "translator",
+ "translator 0.2.0 (git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a)",
 ]
 
 [[package]]
@@ -514,6 +586,49 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cf54715a573b99ac80df0bc206da022bcd442c974952c7b9720069370852e21f"
 
 [[package]]
+name = "serde"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+dependencies = [
+ "serde_core",
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_core"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10d1b8f4d9b0d838d1d99669695e4f1624eee663c864b8082bf19e9ee97d9d28"
+dependencies = [
+ "serde_derive",
+]
+
+[[package]]
+name = "serde_derive"
+version = "1.0.230"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0ae7ca74a3d1f19b1f0505dd53c9be96d8f4b54175516764124da7422cfb85e"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.5",
+]
+
+[[package]]
+name = "serde_json"
+version = "1.0.157"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
+dependencies = [
+ "itoa",
+ "memchr",
+ "serde",
+ "serde_core",
+ "zmij",
+]
+
+[[package]]
 name = "signal"
 version = "11.2.0"
 source = "git+https://github.com/LiGoldragon/signal?rev=4f5cbb9#4f5cbb9322ecae7a8821439179e778d495d7804a"
@@ -539,11 +654,22 @@ dependencies = [
 [[package]]
 name = "signal-listener"
 version = "1.0.0"
-source = "git+https://github.com/LiGoldragon/signal-listener?rev=5052fd8f5d3c1609431dc75d6f85306a1c3a5e18#5052fd8f5d3c1609431dc75d6f85306a1c3a5e18"
+source = "git+https://github.com/LiGoldragon/signal-listener?rev=df61083c75e7e622c29fe75290a9114ad29dfe03#df61083c75e7e622c29fe75290a9114ad29dfe03"
+dependencies = [
+ "ethos-zero 30.0.1",
+ "listener-library 0.1.0",
+ "rkyv",
+ "signal",
+]
+
+[[package]]
+name = "signal-listener"
+version = "1.0.1"
+source = "git+https://github.com/LiGoldragon/signal-listener?rev=9b96679eb229c48863a212a232d5a738a2216b99#9b96679eb229c48863a212a232d5a738a2216b99"
 dependencies = [
  "datom-codec",
  "ethos-zero 30.0.1",
- "listener-library",
+ "listener-library 0.2.0",
  "rkyv",
  "signal",
 ]
@@ -690,10 +816,19 @@ dependencies = [
 [[package]]
 name = "translator"
 version = "0.2.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585#cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585"
+source = "git+https://github.com/LiGoldragon/translator?rev=20de3021418b1e0760dfdc0037a1940e42c8277a#20de3021418b1e0760dfdc0037a1940e42c8277a"
 dependencies = [
  "datom-codec",
  "protos",
+ "rkyv",
+ "signal",
+]
+
+[[package]]
+name = "translator"
+version = "0.2.0"
+source = "git+https://github.com/LiGoldragon/translator?rev=cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585#cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585"
+dependencies = [
  "rkyv",
  "signal",
 ]
@@ -779,3 +914,9 @@ checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
 dependencies = [
  "windows-link",
 ]
+
+[[package]]
+name = "zmij"
+version = "1.0.23"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"

@@ -18,18 +18,31 @@ fn configuration(sequence: Sequence) -> Configuration {
         text_kept: TextKept(Retention::Forever),
         term_vector: Vec::new(),
         kilobits: Kilobits(24),
-        source: Source::Default,
+        source: Source::Named(SourceName("fixture.monitor".into())),
         history_length: HistoryLength(20),
         paste_program: PasteProgram(Program("/fixture/paste".into())),
         copy_program: CopyProgram(Program("/fixture/copy".into())),
         secret_program: SecretProgram(Program("/fixture/secret".into())),
         audio_directory: AudioDirectory(Directory("/fixture/audio-before".into())),
+        live_directory: LiveDirectory(Directory("/fixture/live-before".into())),
+        segmenting: Segmenting {
+            quiet: Quiet(Decibels(-50)),
+            pause: Pause(Milliseconds(600)),
+            longest: Longest(Seconds(30)),
+            joiner: Joiner(Text(" ".into())),
+        },
+        stall: Stall(Seconds(5)),
+        reopenings: Reopenings(3),
+        start_deadline: StartDeadline(Seconds(2)),
+        desktop_deadline: DesktopDeadline(Seconds(5)),
         budget: Budget(translator::DatomReadingBudget {
             reading_steps: translator::ReadingSteps(1024),
             reading_depth: translator::ReadingDepth(64),
         }),
         recording_settings: RecordingSettings {
-            pulse_server: PulseServer::Default,
+            pulse_server: PulseServer::Named(AudioServerAddress(
+                "unix:/tmp/listener-test-pulse/s".into(),
+            )),
             pulse_application_name: PulseApplicationName("fixture".into()),
             sample_rate: SampleRate(48000),
             channels: Channels::Mono,
@@ -994,43 +1007,139 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
 }
 
 #[test]
-fn meta_configuration_is_a_unit_query_and_its_paired_dispatch_is_generated() {
+fn meta_operations_dispatch_payloads_and_typed_subscription_frames() {
+    use futures_util::{FutureExt, StreamExt};
     use meta_signal_listener::{Answer, Answerable, Answering};
+    use nexus::{Capacity, Publisher, Publishing, Subscribable};
+    use signal::{Following, Frame};
+
+    #[derive(Clone)]
+    struct PublishedConfiguration(Configuration);
+    impl Following for PublishedConfiguration {
+        type Change = Set;
+        fn after(mut state: Self, change: Set) -> Self {
+            match change {
+                Set::Kilobits(kilobits) => state.0.kilobits = kilobits,
+                Set::Order(order) => state.0.order = Order(order),
+                other => panic!("unexpected setting in meta dispatch fixture: {other:?}"),
+            }
+            state
+        }
+    }
     struct Fixture {
-        configuration: Configuration,
+        updates: Publisher<PublishedConfiguration, Set>,
     }
     impl Answering for Fixture {
         fn configure(&self, set: &Set) -> Result<Set, meta_signal_listener::Output> {
+            if let Set::Order(order) = set
+                && let Some(name) = order.iter().find(|name| {
+                    !self
+                        .updates
+                        .state()
+                        .0
+                        .backend_vector
+                        .iter()
+                        .any(|backend| &backend.backend_name == *name)
+                })
+            {
+                return Err(meta_signal_listener::Output::Refused(
+                    meta_signal_listener::Refused_Data::UnknownBackend(UnknownBackend(
+                        name.clone(),
+                    )),
+                ));
+            }
+            self.updates.publish(set.clone());
             Ok(set.clone())
         }
         fn configuration(&self) -> Result<Configuration, meta_signal_listener::Output> {
-            Ok(self.configuration.clone())
+            Ok(self.updates.state().0)
         }
         fn remember(
             &self,
-            _: &meta_signal_listener::Remember_Data,
+            remember: &meta_signal_listener::Remember_Data,
         ) -> Result<JobId, meta_signal_listener::Output> {
-            Ok(JobId("imported".into()))
+            assert_eq!(remember.moment, Moment(42));
+            assert_eq!(remember.text, Text("remembered-meta".into()));
+            Ok(JobId("imported-meta".into()))
         }
         fn subscribe(
             &self,
         ) -> Result<signal::Stream<Configuration, Set>, meta_signal_listener::Output> {
-            Err(meta_signal_listener::Output::Refused(
-                meta_signal_listener::Refused_Data::UnknownBackend(UnknownBackend(BackendName(
-                    "missing".into(),
-                ))),
-            ))
+            let stream = self.updates.open().map(|frame| match frame {
+                Frame::Opened(state) => Frame::Opened(state.0),
+                Frame::Changed(change) => Frame::Changed(change),
+                Frame::Lagged(state) => Frame::Lagged(state.0),
+            });
+            let stream: std::pin::Pin<
+                Box<dyn futures_util::Stream<Item = Frame<Configuration, Set>> + Send>,
+            > = Box::pin(stream);
+            Ok(signal::Stream::from(stream))
         }
     }
-    let fixture = Fixture {
-        configuration: configuration(Sequence::AsRecorded),
+    let initial = configuration(Sequence::AsRecorded);
+    let updates = Publisher::create(PublishedConfiguration(initial.clone()), Capacity(2)).unwrap();
+    let fixture = Fixture { updates };
+    let set = Set::Kilobits(Kilobits(37));
+    let Answer::Subscribed(mut stream) = meta_signal_listener::Input::Subscribe.answer(&fixture)
+    else {
+        panic!()
     };
-    let Answer::Once(output) = meta_signal_listener::Input::Configuration.answer(&fixture) else {
+    assert_eq!(
+        stream.next().now_or_never(),
+        Some(Some(Frame::Opened(initial.clone())))
+    );
+    assert_eq!(stream.next().now_or_never(), None);
+    let Answer::Once(output) = meta_signal_listener::Input::Configure(set.clone()).answer(&fixture)
+    else {
         panic!()
     };
     assert_eq!(
         output,
-        meta_signal_listener::Output::Configuration(fixture.configuration)
+        meta_signal_listener::Output::Configured(set.clone())
+    );
+    assert_eq!(
+        stream.next().now_or_never(),
+        Some(Some(Frame::Changed(set.clone())))
+    );
+    let Answer::Once(queried) = meta_signal_listener::Input::Configuration.answer(&fixture) else {
+        panic!()
+    };
+    let mut expected = initial;
+    expected.kilobits = Kilobits(37);
+    assert_eq!(
+        queried,
+        meta_signal_listener::Output::Configuration(expected)
+    );
+    let Answer::Once(output) =
+        meta_signal_listener::Input::Remember(meta_signal_listener::Remember_Data {
+            moment: Moment(42),
+            text: Text("remembered-meta".into()),
+        })
+        .answer(&fixture)
+    else {
+        panic!()
+    };
+    assert_eq!(
+        output,
+        meta_signal_listener::Output::Remembered(JobId("imported-meta".into()))
+    );
+    let Answer::Once(meta_signal_listener::Output::Refused(
+        meta_signal_listener::Refused_Data::UnknownBackend(UnknownBackend(BackendName(name))),
+    )) = meta_signal_listener::Input::Configure(Set::Order(vec![BackendName("missing".into())]))
+        .answer(&fixture)
+    else {
+        panic!()
+    };
+    assert_eq!(name, "missing");
+    assert_eq!(
+        stream.next().now_or_never(),
+        None,
+        "a refusal must not be published"
+    );
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&queried).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<meta_signal_listener::Output, rkyv::rancor::Error>(&bytes).unwrap(),
+        queried
     );
     let bytes =
         rkyv::to_bytes::<rkyv::rancor::Error>(&meta_signal_listener::Input::Configuration).unwrap();
@@ -1259,6 +1368,10 @@ fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen
         Output::Trial(Trial_Data {
             backend_vector: vec![backend("speech", "model")],
             term_vector: kept.clone(),
+            live_location_option: None,
+            segmenting: configuration(Sequence::AsReady).segmenting,
+            stall: Stall(Seconds(5)),
+            reopenings: Reopenings(3),
         })
     );
     drop(memory);
@@ -1303,6 +1416,10 @@ fn turn_overrides_are_snapshotted_against_later_configuration_and_survive_reopen
                 backend("speech", "model-two")
             ],
             term_vector: Vec::new(),
+            live_location_option: None,
+            segmenting: configuration(Sequence::AsReady).segmenting,
+            stall: Stall(Seconds(5)),
+            reopenings: Reopenings(3),
         })
     );
     start(&memory, "plain", 2);
@@ -1988,6 +2105,10 @@ fn trial(backends: Vec<Backend>) -> Output {
     Output::Trial(Trial_Data {
         backend_vector: backends,
         term_vector: Vec::new(),
+        live_location_option: None,
+        segmenting: configuration(Sequence::AsReady).segmenting,
+        stall: Stall(Seconds(5)),
+        reopenings: Reopenings(3),
     })
 }
 fn schema(version: u32) -> memory::Schema {
@@ -1998,14 +2119,14 @@ fn schema(version: u32) -> memory::Schema {
 // Writes a Memory record into a kernel store by hand, as a fixture for states the public
 // operations cannot reach.
 fn write_record(path: &std::path::Path, record: &listener_memory::state::Record) {
-    let kernel = memory::Memory::open_with_schema(path, &schema(1)).unwrap();
+    let kernel = memory::Memory::open_with_schema(path, &schema(2)).unwrap();
     let table: memory::Table<&str, listener_memory::state::Record> = memory::Table::new(TABLE);
     kernel
         .write(|transaction| table.insert(transaction, KEY, record))
         .unwrap();
 }
 fn kernel_record(path: &std::path::Path) -> Option<listener_memory::state::Record> {
-    let kernel = memory::Memory::open_with_schema(path, &schema(1)).unwrap();
+    let kernel = memory::Memory::open_with_schema(path, &schema(2)).unwrap();
     let table: memory::Table<&str, listener_memory::state::Record> = memory::Table::new(TABLE);
     kernel
         .read(|transaction| table.get(transaction, KEY))
@@ -2057,7 +2178,7 @@ fn stage(path: &std::path::Path) -> Stage {
     if std::fs::metadata(path).unwrap().len() == 0 {
         return Stage::Unstamped;
     }
-    let Ok(kernel) = memory::Memory::open_with_schema(path, &schema(1)) else {
+    let Ok(kernel) = memory::Memory::open_with_schema(path, &schema(2)) else {
         return Stage::Damaged;
     };
     let table: memory::Table<&str, listener_memory::state::Record> = memory::Table::new(TABLE);
@@ -2157,7 +2278,7 @@ fn creation_child() {
     let created = match std::env::var(CREATOR).unwrap().as_str() {
         "producer" => definition_at(&path).create(crash_configuration()).is_ok(),
         "direct" => {
-            let kernel = memory::Memory::open_with_schema(&path, &schema(1)).unwrap();
+            let kernel = memory::Memory::open_with_schema(&path, &schema(2)).unwrap();
             let table: memory::Table<&str, listener_memory::state::Record> =
                 memory::Table::new(TABLE);
             let record = listener_memory::state::Record {
@@ -2240,7 +2361,7 @@ fn the_creation_crash_fixture_catches_a_creator_that_writes_the_final_path() {
 fn a_stamped_only_mismatched_or_foreign_final_path_is_refused_and_left_as_it_was() {
     let directory = TempDir::new().unwrap();
     let path = directory.path().join("stamped.memory");
-    drop(memory::Memory::open_with_schema(&path, &schema(1)).unwrap());
+    drop(memory::Memory::open_with_schema(&path, &schema(2)).unwrap());
     for _ in 0..2 {
         assert!(matches!(
             definition_at(&path).open(),
@@ -3990,4 +4111,150 @@ fn a_crash_after_the_record_commits_and_before_publication_leaves_the_final_path
                 && matches!(run.final_path, FinalPath::Incomplete(_))),
         "the sweep never caught the direct creator"
     );
+}
+
+/// The runtime harness must never silently fall back to the host microphone.  This fixture-level
+/// guard is intentionally independent of Listener's capture implementation: it proves every
+/// test configuration names both an isolated Pulse server and a non-default source.
+#[test]
+fn recording_fixtures_are_private_and_named() {
+    let cfg = configuration(Sequence::AsRecorded);
+    assert!(matches!(
+        cfg.recording_settings.pulse_server,
+        PulseServer::Named(_)
+    ));
+    assert!(matches!(cfg.source, Source::Named(_)));
+    if let PulseServer::Named(address) = cfg.recording_settings.pulse_server {
+        assert!(!address.0.is_empty());
+        assert!(address.0.starts_with("unix:"));
+    }
+    if let Source::Named(name) = cfg.source {
+        assert!(!name.0.is_empty());
+        assert_ne!(name.0, "default");
+    }
+}
+
+/// A live stream is a durable raw capture, not a reader-owned pipe.  This oracle documents and
+/// checks the byte-level contract used by the fake realtime receiver: samples are little-endian
+/// f32 values and the end marker is created only after the final sample has been flushed.
+#[test]
+fn live_stream_samples_precede_end_marker() {
+    use std::io::Write;
+    let directory = tempfile::tempdir().unwrap();
+    let stream = directory.path().join("job.pcm");
+    let end = directory.path().join("job.end");
+    let samples = [0.0_f32, 0.25, -1.0, f32::NAN];
+    {
+        let mut file = std::fs::File::create(&stream).unwrap();
+        for sample in samples {
+            file.write_all(&sample.to_le_bytes()).unwrap();
+        }
+        file.sync_all().unwrap();
+        assert!(!end.exists(), "end marker cannot precede the final flush");
+        std::fs::File::create(&end).unwrap();
+    }
+    let bytes = std::fs::read(&stream).unwrap();
+    assert_eq!(bytes.len(), samples.len() * std::mem::size_of::<f32>());
+    let decoded: Vec<f32> = bytes
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .copied()
+        .map(f32::from_le_bytes)
+        .collect();
+    for (actual, expected) in decoded.iter().zip(samples) {
+        if expected.is_nan() {
+            assert!(actual.is_nan());
+        } else {
+            assert_eq!(*actual, expected);
+        }
+    }
+    assert!(end.is_file());
+}
+
+#[test]
+fn schema_one_store_is_upgraded_whole_to_realtime_schema_two() {
+    let directory = TempDir::new().unwrap();
+    let path = directory.path().join("listener.memory");
+    listener_schema_one_fixture::write_store(&path, TABLE, KEY);
+
+    let current = definition_at(&path).open().unwrap();
+    let after = current.inspect().unwrap();
+    assert_eq!(after.delivery_claim.0, Some(JobId("kept".into())));
+    assert_eq!(after.job_vector.len(), 2);
+    let kept = after
+        .job_vector
+        .iter()
+        .find(|x| x.job_id.0 == "kept")
+        .unwrap();
+    assert_eq!(kept.live_location_option, None);
+    assert_eq!(kept.transcript_vector[0].text, Text("kept text".into()));
+    assert_eq!(kept.try_vector.len(), 1);
+    let imported = after
+        .job_vector
+        .iter()
+        .find(|x| x.job_id.0 == "imported")
+        .unwrap();
+    assert!(matches!(imported.audio, Audio::Erased));
+    assert_eq!(imported.imported_text.0, Some(Text("imported text".into())));
+    assert_eq!(
+        after.configuration.live_directory.0,
+        after.configuration.audio_directory.0
+    );
+    let realtime = after
+        .configuration
+        .backend_vector
+        .iter()
+        .find(|x| x.backend_name.0 == "realtime")
+        .unwrap();
+    assert!(matches!(
+        &realtime.protocol,
+        Protocol::OpenAiRealtimeTranscription(Streaming {
+            sample_rate: SampleRate(24000),
+            chunk: Chunk(Milliseconds(100)),
+            shortest: Shortest(Milliseconds(100))
+        })
+    ));
+    assert_eq!(
+        after.configuration.segmenting,
+        Segmenting {
+            quiet: Quiet(Decibels(-50)),
+            pause: Pause(Milliseconds(600)),
+            longest: Longest(Seconds(30)),
+            joiner: Joiner(Text(" ".into()))
+        }
+    );
+    assert_eq!(after.configuration.stall, Stall(Seconds(5)));
+    assert_eq!(after.configuration.reopenings, Reopenings(3));
+    assert_eq!(
+        after.configuration.start_deadline,
+        StartDeadline(Seconds(2))
+    );
+    assert_eq!(
+        after.configuration.desktop_deadline,
+        DesktopDeadline(Seconds(5))
+    );
+    drop(current);
+    memory::Memory::open_with_schema(&path, &schema(2)).unwrap();
+}
+
+#[test]
+fn future_and_malformed_schema_stores_are_refused_without_mutation() {
+    let directory = TempDir::new().unwrap();
+    let future = directory.path().join("future.memory");
+    drop(memory::Memory::open_with_schema(&future, &schema(3)).unwrap());
+    let future_before = std::fs::read(&future).unwrap();
+    assert!(definition_at(&future).open().is_err());
+    assert_eq!(std::fs::read(&future).unwrap(), future_before);
+
+    let malformed = directory.path().join("malformed.memory");
+    let kernel = memory::Memory::open_with_schema(&malformed, &schema(1)).unwrap();
+    let table: memory::Table<&str, String> = memory::Table::new(TABLE);
+    kernel
+        .write(|tx| table.insert(tx, KEY, &"not a Listener Record".into()))
+        .unwrap();
+    drop(kernel);
+    let malformed_before = std::fs::read(&malformed).unwrap();
+    assert!(definition_at(&malformed).open().is_err());
+    assert_eq!(std::fs::read(&malformed).unwrap(), malformed_before);
 }

@@ -23,12 +23,14 @@ Every request is logged to LOG (JSON lines) with the action actually taken.
   http_fixture.py OPENAI_PORT GEMINI_PORT STATE_DIR
 """
 import base64
+import io
 import hashlib
 import json
 import os
 import sys
 import threading
 import time
+import wave
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -73,7 +75,8 @@ def next_number():
 
 
 def decode_ids_from_bytes(data, n):
-    path = os.path.join(STATE, "uploads", "%04d.opus" % n)
+    extension = "wav" if data.startswith(b"RIFF") else "opus"
+    path = os.path.join(STATE, "uploads", "%04d.%s" % (n, extension))
     with open(path, "wb") as f:
         f.write(data)
     try:
@@ -199,6 +202,17 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:
                 entry["parse_error"] = repr(e)[:200]
                 audio = b""
+        if audio.startswith(b"RIFF"):
+            try:
+                with wave.open(io.BytesIO(audio), "rb") as wav:
+                    pcm = wav.readframes(wav.getnframes())
+                    entry.update({"wav_rate": wav.getframerate(),
+                                  "wav_channels": wav.getnchannels(),
+                                  "wav_sample_width": wav.getsampwidth(),
+                                  "pcm_bytes": len(pcm),
+                                  "pcm_sha256": hashlib.sha256(pcm).hexdigest()})
+            except Exception as e:
+                entry["wav_error"] = repr(e)[:200]
         if action.get("do") == "status":
             code = int(action.get("code", 500))
             entry.update({"status": code, "reply": "status"})

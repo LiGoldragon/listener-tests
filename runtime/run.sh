@@ -13,7 +13,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 PYTHON=${PYTHON:-python3}
 
 : "${LISTENER_BIN_DIR:?set LISTENER_BIN_DIR to the directory holding listener, listener-meta, listener-nexus and listener-translator}"
-: "${PULSE_BIN_DIR:?set PULSE_BIN_DIR to the directory holding pulseaudio, paplay, parecord and pactl (PulseAudio 17.0 was used)}"
+: "${PULSE_BIN_DIR:?set PULSE_BIN_DIR to the directory holding paplay, parecord and pactl}"
 export LISTENER_BIN_DIR PULSE_BIN_DIR
 
 if [ -z "${LISTENER_RIG_ROOT:-}" ]; then
@@ -30,11 +30,18 @@ trap 'rm -rf "$SOCK"' EXIT INT TERM
 export LISTENER_RIG_WORK="$LISTENER_RIG_ROOT" LISTENER_RIG_SOCK="$SOCK"
 
 if [ $# -eq 0 ]; then
-  set -- $("$PYTHON" -I "$HERE/rig/scenarios.py" --list)
+  set -- emission_sessions $("$PYTHON" -I "$HERE/rig/scenarios.py" --list)
 fi
 
 status=0
-"$PYTHON" -I "$HERE/rig/scenarios.py" "$@" || status=$?
+for scenario do
+  if [ "$scenario" = emission_sessions ]; then
+    : "${EMISSION_PROBE:?set EMISSION_PROBE to the listener-tests emission_probe example executable}"
+    LISTENER_RIG_SCENARIO=emission_sessions "$PYTHON" -I "$HERE/emissions/direct.py" >"$LISTENER_RIG_ROOT/emission_sessions.json" || status=1
+  else
+    "$PYTHON" -I "$HERE/rig/scenarios.py" "$scenario" || status=1
+  fi
+done
 echo "work directory: $LISTENER_RIG_ROOT"
-echo "results: $LISTENER_RIG_ROOT/results.jsonl"
+echo "results: $LISTENER_RIG_ROOT/results.jsonl; direct emissions: $LISTENER_RIG_ROOT/emission_sessions.json"
 exit "$status"

@@ -1,0 +1,11 @@
+[package]
+name = "listener-schema-one-fixture"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+# Independent writer for the exact schema-1 format folded before the realtime change.
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "ecd10fb64e28598977731589089081c377742458", default-features = false }
+listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "9233d4df04a95f0ddeadcea6133bc9593ff4b541", default-features = false }
+translator = { git = "https://github.com/LiGoldragon/translator", rev = "cb4f6f4e5b3ef07f41d749e669dda58a6bcbf585", default-features = false }

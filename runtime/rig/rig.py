@@ -1,14 +1,15 @@
 """Isolated rig for the Listener runtime: each scenario starts a private stack and tears it down.
 
 Everything the rig starts, it starts with an explicit environment: a private session bus, the
-notification fixture on that bus, loopback OpenAI and Gemini fixtures, a private PulseAudio
-null-sink daemon, the Translator and the Nexus. Every client call carries its own XDG_RUNTIME_DIR,
-XDG_CONFIG_HOME and HOME, so no live listener socket and no real bus or Pulse daemon is addressed.
+notification fixture on that bus, loopback transcription fixtures, a private PipeWire graph with
+one synthetic monitor source, the Translator and the Nexus. Every client call carries its own
+XDG_RUNTIME_DIR, XDG_CONFIG_HOME and HOME, so no live Listener socket and no host audio graph is
+addressed.
 
 The driver (runtime/run.sh) sets, and this module requires:
 
   LISTENER_BIN_DIR    directory holding listener, listener-meta, listener-nexus, listener-translator
-  PULSE_BIN_DIR       directory holding pulseaudio, paplay, parecord, pactl (PulseAudio 17.0 was used)
+  PULSE_BIN_DIR       directory holding paplay, parecord and pactl
   LISTENER_RIG_WORK   directory for run logs and receipts, one subdirectory per scenario
   LISTENER_RIG_SOCK   a fresh, short directory for sockets (a Unix socket path must stay under 108
                       bytes), one subdirectory per scenario
@@ -19,6 +20,7 @@ import json
 import os
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import time
@@ -45,8 +47,17 @@ DBUS_DAEMON = shutil.which("dbus-daemon")
 OPUSINFO = shutil.which("opusinfo")
 
 PLACE = "rig"
-OPENAI_PORT = 18123
-GEMINI_PORT = 18124
+# The kernel assigns each scenario process fresh loopback endpoints. A stale fixture
+# therefore cannot pass another scenario's readiness probe.
+def _loopback_port():
+    candidate = socket.socket()
+    candidate.bind(("127.0.0.1", 0))
+    port = candidate.getsockname()[1]
+    candidate.close()
+    return port
+OPENAI_PORT = _loopback_port()
+GEMINI_PORT = _loopback_port()
+REALTIME_PORT = _loopback_port()
 # A fixture key for the loopback services only; it is not a credential.
 KEY = "rig-dummy-key-not-a-credential"
 
@@ -56,7 +67,7 @@ RT_ROOT = os.path.join(SOCKS, "xdg")  # the clients' XDG_RUNTIME_DIR
 RUNTIME = os.path.join(RT_ROOT, "nexus", PLACE)  # the place runtime the clients route to
 STATE = os.path.join(RUN, "state")
 AUDIO = os.path.join(STATE, "audio")
-PA = os.path.join(SOCKS, "pa")  # the private Pulse runtime; its socket is PA/s
+PA = os.path.join(SOCKS, "pa")  # the private PipeWire runtime and Pulse compatibility socket
 DBUS_SOCK = os.path.join(SOCKS, "bus")
 DBUS_ADDR = "unix:path=" + DBUS_SOCK
 DESK = os.path.join(RUN, "desk")
@@ -64,6 +75,8 @@ FX = os.path.join(RUN, "fx")
 KEY_FILE = os.path.join(FX, "expected-key")
 LOGS = os.path.join(RUN, "logs")
 RECEIPTS = os.path.join(RUN, "receipts.jsonl")  # this scenario's own receipts
+WS_CONTROL = os.path.join(FX, "ws-control.json")
+WS_LOG = os.path.join(FX, "ws.jsonl")
 
 
 def clean_env():
@@ -93,9 +106,12 @@ def check_tools():
         missing.append("dbus-daemon on PATH")
     if not OPUSINFO:
         missing.append("opusinfo (opus-tools) on PATH")
-    for name in ("pulseaudio", "paplay", "parecord", "pactl"):
+    for name in ("paplay", "parecord", "pactl"):
         if not os.path.exists(os.path.join(PULSE_BIN, name)):
             missing.append("%s in PULSE_BIN_DIR" % name)
+    for name in ("pipewire", "pipewire-pulse", "pw-cli", "pw-dump", "wireplumber"):
+        if not shutil.which(name):
+            missing.append("%s on PATH" % name)
     for name in ("listener", "listener-meta", "listener-nexus", "listener-translator"):
         if not os.path.exists(os.path.join(BIN, name)):
             missing.append("%s in LISTENER_BIN_DIR" % name)
@@ -116,6 +132,7 @@ class Rig:
         self.nexus = None
         self.dbus_pid = None
         self.pulse_pid = None
+        self.nexus_env = {}
         os.makedirs(RUN, exist_ok=True)
         os.makedirs(LOGS, exist_ok=True)
 
@@ -145,6 +162,8 @@ class Rig:
             json.dump({"paste": "ok", "copy": "ok"}, f)
         with open(os.path.join(FX, "notify-mode"), "w") as f:
             f.write("accept\n")
+        with open(WS_CONTROL, "w") as f:
+            json.dump({"mode": "normal", "transcripts": ["fixture live transcript"], "key": KEY}, f)
 
     def start_dbus(self):
         out = subprocess.run(
@@ -174,6 +193,26 @@ class Rig:
             except Exception:
                 time.sleep(0.1)
         raise RuntimeError("http fixture did not come up")
+
+    def start_realtime(self):
+        self.proc("realtime", [PY, "-I", os.path.join(HERE, "ws_fixture.py"),
+                                str(REALTIME_PORT), WS_CONTROL, WS_LOG], service_env())
+        self.wait_file_contains(WS_LOG, '"event": "listening"', 10)
+
+    def set_realtime_plan(self, mode="normal", transcripts=None, **options):
+        temporary = WS_CONTROL + ".new"
+        with open(temporary, "w") as f:
+            plan = {"mode": mode, "transcripts": transcripts or ["fixture live transcript"],
+                    "key": KEY, "plan_id": str(time.time_ns())}
+            plan.update(options)
+            json.dump(plan, f)
+        os.replace(temporary, WS_CONTROL)
+        self.receipt(event="realtime-plan", mode=mode, transcripts=transcripts or [])
+
+    def realtime_log(self):
+        if not os.path.exists(WS_LOG):
+            return []
+        return [json.loads(x) for x in open(WS_LOG).read().splitlines() if x.strip()]
 
     def start_pulse(self):
         env = dict(os.environ)
@@ -319,7 +358,9 @@ class Rig:
     def start_nexus(self, verb, capacity=64, config=None):
         argv = self.nexus_argv(verb, capacity, config)
         self.receipt(event="nexus-argv", argv=argv)
-        p = self.proc("nexus-%s-%d" % (verb.lower(), len(self.procs)), argv, clean_env())
+        environment = clean_env()
+        environment.update(self.nexus_env)
+        p = self.proc("nexus-%s-%d" % (verb.lower(), len(self.procs)), argv, environment)
         self.nexus = p
         self.wait_path(os.path.join(RUNTIME, "listener.sock"), 20)
         self.receipt(event="nexus-up", pid=p.pid, verb=verb, capacity=capacity)
@@ -362,7 +403,49 @@ class Rig:
                      err=p.stderr.strip()[-600:], seconds=dt, label=label)
         return p.returncode, p.stdout.strip(), p.stderr.strip()
 
+    def assert_private_recording(self):
+        """Fail closed before a request can ask the Nexus to open a source."""
+        import audio_source
+        info = audio_source.meta(PA)
+        expected_socket = audio_source.paths(PA)["sock"]
+        sources_result = audio_source.run_client(PA, "pactl", "list", "short", "sources",
+                                                  capture_output=True, text=True, timeout=10)
+        sources = [line for line in sources_result.stdout.splitlines() if line.strip()]
+        rc, configuration, error = self.call("listener-meta", "Configuration", timeout=10,
+                                              label="private-recording-preflight")
+        unsafe = []
+        if rc != 0:
+            unsafe.append("configuration unreadable: " + error[-200:])
+        checked = subprocess.run([require("PRIVATE_CAPTURE_CHECK"), "unix:" + expected_socket],
+                                 input=configuration, capture_output=True, text=True, timeout=10)
+        if checked.returncode != 0:
+            unsafe.append(checked.stderr.strip() or "configuration proof failed")
+        source_names = [row.split()[1] for row in sources if len(row.split()) >= 2]
+        if sources_result.returncode != 0 or source_names != ["fixture.monitor"]:
+            unsafe.append("private graph is not exactly fixture.monitor: %r" % sources)
+        inventory = audio_source.graph_inventory(PA)
+        if inventory["devices"]:
+            unsafe.append("private graph contains hardware-capable Device objects: %r" % inventory)
+        endpoints = [name for name, role in inventory["nodes"]
+                     if role.startswith(("Audio/Source", "Audio/Sink"))]
+        if endpoints != ["fixture"]:
+            unsafe.append("unexpected private audio endpoints: %r" % endpoints)
+        allowed = {"Dummy-Driver", "Freewheel-Driver", "fixture", "listener-test-loopback-playback"}
+        if set(info.get("nodes_after", [])) - allowed:
+            unsafe.append("unexpected graph nodes: %r" % info.get("nodes_after"))
+        for name, pid in audio_source._pids(PA).items():
+            if not audio_source._alive(pid):
+                unsafe.append("private %s process is not alive" % name)
+        if unsafe:
+            self.receipt(event="private-recording-refused", reasons=unsafe,
+                         configuration=configuration, expected_socket=expected_socket, sources=sources)
+            raise RuntimeError("refusing recording outside proven private PipeWire graph: " + "; ".join(unsafe))
+        self.receipt(event="private-recording-proved", socket=expected_socket,
+                     source="fixture.monitor", sources=sources, nodes=info.get("nodes_after"))
+
     def listener(self, datom, **kw):
+        if datom == "Toggle" or datom.startswith("ToggleCustom"):
+            self.assert_private_recording()
         return self.call("listener", datom, **kw)
 
     def meta(self, datom, **kw):
@@ -401,22 +484,27 @@ class Rig:
 
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
                  delivery="Pasted", sequence="AsRecorded", audio_kept="Forever", text_kept="Forever",
-                 source="Named.fixture.monitor", pulse_server=None):
-    backends = [
-        "{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en "
-        "«Transcribe all words exactly as heard.» 20 }" % OPENAI_PORT
-    ] + list(extra_backends)
+                 live=False, live_dir=None, stall=5, reopenings=3,
+                 start_deadline=2, desktop_deadline=5, live_shortest=0):
+    protocol = ("OpenAiRealtimeTranscription.{ 24000 100 %d }" % live_shortest if live else "OpenAiTranscription")
+    address = ("ws://127.0.0.1:%d/v1/realtime?intent=transcription" % REALTIME_PORT if live
+               else "http://127.0.0.1:%d" % OPENAI_PORT)
+    default_backend = ("{ fixture %s %s fixture-model fixture-key en "
+                       "«Transcribe all words exactly as heard.» 20 }" % (protocol, address))
+    backends = [default_backend] + list(extra_backends)
     order_list = order if order is not None else ["fixture"]
-    server = pulse_server or ("Named.«unix:%s/s»" % PA)
+    source = "Named.fixture.monitor"
+    server = "Named.«unix:%s»" % os.path.join(PA, "xdg", "pulse", "native")
     return (
         "{ [ %s ] [ %s ] %s %s %s %s [ Listener ] 32 %s 50 "
-        "%s %s %s %s "
+        "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "
         "{ 65536 32 } "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
         "Disabled Disabled 0 2 SyncEachPage Interrupt } }"
     ) % (" ".join(backends), " ".join(order_list), delivery, sequence, audio_kept, text_kept,
          source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),
-         os.path.join(HERE, "bin", "read-key"), audio_dir, server)
+         os.path.join(HERE, "bin", "read-key"), audio_dir, live_dir or os.path.join(audio_dir, "live"),
+         stall, reopenings, start_deadline, desktop_deadline, server)
 
 
 def make_wav(name, ids):

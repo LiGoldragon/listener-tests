@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""audio-source: a PRIVATE PulseAudio daemon with a null sink whose monitor is a capture source.
+"""audio-source: a PRIVATE PipeWire graph with a virtual sink monitor capture source.
 
   audio_source.py start RUNDIR [--sink NAME] [--wav FILE [--loop N]]
   audio_source.py play  RUNDIR WAV [--background]
@@ -9,8 +9,8 @@
   audio_source.py stop  RUNDIR
   audio_source.py selftest
 
-The daemon never contacts a system or user daemon: HOME, XDG_*, PULSE_* all point
-inside RUNDIR, no default.pa, no udev/dbus modules, only its own unix socket.
+The graph never contacts a system or user daemon: HOME, XDG_*, PULSE_* and
+PIPEWIRE_* all point inside RUNDIR; it has its own core and Pulse-protocol socket.
 The capture source to configure is  <sink>.monitor  (default: listener_test.monitor)
 and the client environment is  PULSE_SERVER=unix:RUNDIR/s
 (plus XDG_RUNTIME_DIR=RUNDIR/xdg).  RUNDIR must be an absolute path short
@@ -32,169 +32,208 @@ _BIN_CACHE = {}
 
 
 def pulse_bin_dir():
-    """Directory holding pulseaudio, paplay, parecord, pactl: $PULSE_BIN_DIR, PATH, else nix."""
+    """Directory holding only the Pulse protocol clients; the server is PipeWire."""
     if "d" in _BIN_CACHE:
         return _BIN_CACHE["d"]
     cand = os.environ.get("PULSE_BIN_DIR")
     if not cand:
-        p = shutil.which("pulseaudio")
-        cand = os.path.dirname(p) if p else None
-    if not cand or not all(os.path.exists(os.path.join(cand, t)) for t in ("pulseaudio", "paplay", "parecord", "pactl")):
-        r = subprocess.run(["nix", "build", "nixpkgs#pulseaudio", "--no-link", "--print-out-paths"],
-                           capture_output=True, text=True)
-        cand = None
-        for line in r.stdout.split():
-            if os.path.exists(os.path.join(line, "bin", "pulseaudio")):
-                cand = os.path.join(line, "bin")
-        if not cand:
-            sys.exit("cannot find pulseaudio: set PULSE_BIN_DIR or put it on PATH (nix build said: %s)" % r.stderr[-300:])
+        candidate = shutil.which("pactl")
+        cand = os.path.dirname(candidate) if candidate else None
+    if not cand or not all(os.path.exists(os.path.join(cand, tool)) for tool in ("paplay", "parecord", "pactl")):
+        result = subprocess.run(["nix", "build", "nixpkgs#pulseaudio", "--no-link", "--print-out-paths"], capture_output=True, text=True)
+        cand = next((os.path.join(root, "bin") for root in result.stdout.split()
+                     if os.path.exists(os.path.join(root, "bin", "pactl"))), None)
+    if not cand:
+        sys.exit("cannot find Pulse protocol clients (pactl, paplay, parecord)")
     _BIN_CACHE["d"] = cand
     return cand
 
 
 def paths(rundir):
-    rundir = os.path.abspath(rundir)
-    rt = os.path.join(rundir, "xdg")
+    rundir = os.path.abspath(rundir); rt = os.path.join(rundir, "xdg")
     return {
-        "rundir": rundir, "runtime": rt, "sock": os.path.join(rundir, "s"),
+        "rundir": rundir, "runtime": rt, "sock": os.path.join(rt, "pulse", "native"),
         "home": os.path.join(rundir, "home"), "state": os.path.join(rundir, "state"),
-        "pid": os.path.join(rundir, "pulse.pid"), "log": os.path.join(rundir, "pulse.log"),
+        "pid": os.path.join(rundir, "pipewire-pids.json"), "log": os.path.join(rundir, "pipewire.log"),
+        "pulse_log": os.path.join(rundir, "pipewire-pulse.log"),
         "client": os.path.join(rundir, "client.conf"), "meta": os.path.join(rundir, "meta.json"),
     }
 
 
-def rundir_abs(rundir):
-    return os.path.abspath(rundir)
+def rundir_abs(rundir): return os.path.abspath(rundir)
 
 
 def client_env(rundir, base=None):
-    """A clean environment for a client (or the daemon) bound only to the private daemon."""
-    p = paths(rundir)
-    env = {k: v for k, v in (base or os.environ).items()
-           if not k.startswith(("PULSE_", "PIPEWIRE_", "DBUS_", "XDG_", "WAYLAND", "DISPLAY"))}
-    env.update({
-        "HOME": p["home"], "XDG_RUNTIME_DIR": p["runtime"],
-        "XDG_CONFIG_HOME": os.path.join(p["home"], ".config"), "XDG_CACHE_HOME": os.path.join(p["home"], ".cache"),
-        "XDG_DATA_HOME": os.path.join(p["home"], ".local", "share"),
-        "PULSE_SERVER": "unix:" + p["sock"], "PULSE_RUNTIME_PATH": os.path.join(rundir_abs(rundir), "rt"),
-        "PULSE_STATE_PATH": p["state"], "PULSE_CLIENTCONFIG": p["client"],
-    })
+    """Clean environment bound to this private PipeWire core and its Pulse socket."""
+    p=paths(rundir)
+    env={k:v for k,v in (base or os.environ).items()
+         if not k.startswith(("PULSE_","PIPEWIRE_","DBUS_","XDG_","WAYLAND","DISPLAY"))}
+    env.update({"HOME":p["home"],"XDG_RUNTIME_DIR":p["runtime"],"XDG_CONFIG_HOME":os.path.join(p["home"],".config"),
+                "XDG_CACHE_HOME":os.path.join(p["home"],".cache"),"XDG_DATA_HOME":os.path.join(p["home"],".local","share"),
+                "PIPEWIRE_REMOTE":"pipewire-0","PULSE_SERVER":"unix:"+p["sock"],"PULSE_CLIENTCONFIG":p["client"]})
     return env
 
 
-def _alive(pid):
+def _alive(pid, word=None):
     try:
-        os.kill(pid, 0)
-        with open("/proc/%d/cmdline" % pid, "rb") as f:
-            return b"pulseaudio" in f.read()
-    except (OSError, ProcessLookupError):
-        return False
+        os.kill(pid,0)
+        if open("/proc/%d/stat" % pid).read().split()[2] == "Z": return False
+        command=open("/proc/%d/cmdline"%pid,"rb").read()
+        return word is None or word.encode() in command
+    except (OSError,ProcessLookupError): return False
 
 
-def _pid(rundir):
-    try:
-        return int(open(paths(rundir)["pid"]).read())
-    except (OSError, ValueError):
-        return None
+def _pids(rundir):
+    try: return json.load(open(paths(rundir)["pid"]))
+    except (OSError,ValueError,json.JSONDecodeError): return {}
 
 
-def run_client(rundir, tool, *args, **kw):
-    return subprocess.run([os.path.join(pulse_bin_dir(), tool), *args], env=client_env(rundir), **kw)
+def _pid(rundir): return _pids(rundir).get("pipewire")
 
 
-def popen_client(rundir, tool, *args, **kw):
-    return subprocess.Popen([os.path.join(pulse_bin_dir(), tool), *args], env=client_env(rundir), **kw)
+def run_client(rundir,tool,*args,**kw):
+    return subprocess.run([os.path.join(pulse_bin_dir(),tool),*args],env=client_env(rundir),**kw)
 
 
-def start(rundir, sink=DEFAULT_SINK, wav=None, loop=1):
+def popen_client(rundir,tool,*args,**kw):
+    return subprocess.Popen([os.path.join(pulse_bin_dir(),tool),*args],env=client_env(rundir),**kw)
+
+
+def _nodes(rundir):
+    result=subprocess.run([shutil.which("pw-cli") or "pw-cli","ls","Node"],env=client_env(rundir),capture_output=True,text=True,timeout=10)
+    return [line.split('"')[1] for line in result.stdout.splitlines() if "node.name" in line and '"' in line]
+
+def graph_inventory(rundir):
+    """Inspect only the private core. A null sink needs no PipeWire Device."""
     p = paths(rundir)
-    if len(p["sock"].encode()) > 107:
-        sys.exit("socket path too long (%d bytes, limit 107): use a shorter RUNDIR: %s" % (len(p["sock"].encode()), p["sock"]))
-    if _pid(rundir) and _alive(_pid(rundir)):
-        sys.exit("a private daemon already runs in %s (pid %d)" % (rundir, _pid(rundir)))
-    for k in ("runtime", "home", "state"):
-        os.makedirs(p[k], exist_ok=True)
-    os.chmod(p["runtime"], 0o700)
-    os.makedirs(os.path.join(p["rundir"], "rt"), exist_ok=True)
-    if os.path.exists(p["sock"]):
-        os.unlink(p["sock"])
-    with open(p["client"], "w") as f:
-        f.write("autospawn = no\ndefault-server = unix:%s\nenable-shm = no\n" % p["sock"])
-    cmd = [os.path.join(pulse_bin_dir(), "pulseaudio"), "-n", "--daemonize=no", "--use-pid-file=no",
-           "--system=no", "--exit-idle-time=-1", "--disable-shm", "--log-level=info",
-           "--log-target=file:" + p["log"], "--disallow-exit=no",
-           "-L", "module-native-protocol-unix socket=%s auth-anonymous=1" % p["sock"],
-           "-L", "module-null-sink sink_name=%s rate=48000 channels=2 sink_properties=device.description=ListenerTestSink" % sink]
-    proc = subprocess.Popen(cmd, env=client_env(rundir), stdin=subprocess.DEVNULL,
-                            stdout=open(os.path.join(rundir, "pulse.stdout"), "w"), stderr=subprocess.STDOUT,
-                            start_new_session=True)
-    with open(p["pid"], "w") as f:
-        f.write(str(proc.pid))
-    with open(p["meta"], "w") as f:
-        json.dump({"sink": sink, "source": sink + ".monitor", "server": "unix:" + p["sock"]}, f)
-    deadline = time.time() + 20
-    while time.time() < deadline:
-        if proc.poll() is not None:
-            sys.exit("private pulseaudio exited with %s; log:\n%s" % (proc.returncode, open(p["log"]).read()[-2000:] if os.path.exists(p["log"]) else ""))
+    if not os.path.exists(os.path.join(p["runtime"], "pipewire-0")):
+        raise RuntimeError("no private PipeWire socket")
+    result = subprocess.run(["pw-dump"], env=client_env(rundir), capture_output=True,
+                            text=True, timeout=10, check=True)
+    objects = json.loads(result.stdout)
+    if not isinstance(objects, list) or not objects:
+        raise RuntimeError("empty or malformed private PipeWire graph")
+    devices, nodes = [], []
+    for obj in objects:
+        interface = obj["type"]
+        if interface == "PipeWire:Interface:Device":
+            # Record the object even if it has no name or recognized hardware prefix.
+            devices.append(obj["id"])
+        elif interface == "PipeWire:Interface:Node":
+            properties = obj["info"]["props"]
+            nodes.append((properties["node.name"], properties.get("media.class", "")))
+    return {"devices": devices, "nodes": nodes}
+
+
+def start(rundir,sink=DEFAULT_SINK,wav=None,loop=1):
+    """Start a core with no session manager, then one PipeWire Pulse virtual sink.
+
+    No ALSA, Bluetooth, camera, or device monitor is started. The only non-driver
+    node is created explicitly through the private Pulse protocol server.
+    """
+    p=paths(rundir)
+    if len(p["sock"].encode())>107: sys.exit("socket path too long: "+p["sock"])
+    if any(_alive(pid) for pid in _pids(rundir).values()): sys.exit("private PipeWire graph already runs")
+    for key in ("runtime","home","state"): os.makedirs(p[key],exist_ok=True)
+    os.chmod(p["runtime"],0o700)
+    with open(p["client"],"w") as f: f.write("autospawn = no\ndefault-server = unix:%s\nenable-shm = no\n"%p["sock"])
+    env=client_env(rundir)
+    core=subprocess.Popen([shutil.which("pipewire") or "pipewire"],env=env,stdin=subprocess.DEVNULL,
+                          stdout=open(p["log"],"w"),stderr=subprocess.STDOUT,start_new_session=True)
+    with open(p["pid"], "w") as f: json.dump({"pipewire": core.pid}, f)
+    deadline=time.time()+20
+    while time.time()<deadline and not os.path.exists(os.path.join(p["runtime"],"pipewire-0")):
+        if core.poll() is not None: sys.exit("private PipeWire core exited: "+open(p["log"]).read()[-2000:])
+        time.sleep(.05)
+    nodes_before=_nodes(rundir)
+    policy=subprocess.Popen([shutil.which("wireplumber") or "wireplumber", "--profile", "policy"],
+                            env=env,stdin=subprocess.DEVNULL,stdout=open(os.path.join(p["rundir"],"wireplumber.log"),"w"),
+                            stderr=subprocess.STDOUT,start_new_session=True)
+    with open(p["pid"], "w") as f: json.dump({"pipewire": core.pid, "policy": policy.pid}, f)
+    time.sleep(.5)
+    if policy.poll() is not None: sys.exit("private policy manager exited: "+open(os.path.join(p["rundir"],"wireplumber.log")).read())
+    pulse=subprocess.Popen([shutil.which("pipewire-pulse") or "pipewire-pulse", "-P",
+                            "{ pulse.cmd.always-sink=false pulse.cmd.device-manager=false pulse.cmd.device-restore=false pulse.cmd.stream-restore=false }"],env=env,stdin=subprocess.DEVNULL,
+                           stdout=open(p["pulse_log"],"w"),stderr=subprocess.STDOUT,start_new_session=True)
+    with open(p["pid"], "w") as f: json.dump({"pipewire": core.pid, "policy": policy.pid, "pipewire_pulse": pulse.pid}, f)
+    deadline=time.time()+20
+    while time.time()<deadline:
+        if core.poll() is not None or pulse.poll() is not None: break
         if os.path.exists(p["sock"]):
-            r = run_client(rundir, "pactl", "info", capture_output=True, text=True, timeout=10)
-            if r.returncode == 0:
-                break
-        time.sleep(0.1)
-    else:
-        sys.exit("private pulseaudio did not come up within 20 s")
-    info = {"pid": proc.pid, "sink": sink, "source": sink + ".monitor", "PULSE_SERVER": "unix:" + p["sock"],
-            "XDG_RUNTIME_DIR": p["runtime"]}
-    if wav:
-        play_cmd(rundir, wav, background=True, loops=loop)
-    print(json.dumps(info))
-    return info
+            probe=run_client(rundir,"pactl","info",capture_output=True,text=True,timeout=5)
+            if probe.returncode==0: break
+        time.sleep(.1)
+    else: sys.exit("private PipeWire Pulse server did not come up")
+    if core.poll() is not None or pulse.poll() is not None:
+        sys.exit("private PipeWire process exited: "+open(p["pulse_log"]).read()[-2000:])
+    # pipewire-pulse creates an auto_null compatibility sink when the graph has no
+    # sink. Remove it before proving that no source/device exists.
+    modules=run_client(rundir,"pactl","list","short","modules",capture_output=True,text=True).stdout.splitlines()
+    always=[line.split()[0] for line in modules if "module-always-sink" in line]
+    for module_id in always:
+        run_client(rundir,"pactl","unload-module",module_id,capture_output=True,text=True)
+    initial=run_client(rundir,"pactl","list","short","sources",capture_output=True,text=True).stdout.splitlines()
+    if initial: sys.exit("private graph unexpectedly contains sources before fixture creation: "+repr(initial))
+    loaded=run_client(rundir,"pactl","load-module","module-null-sink","sink_name="+sink,
+                      "rate=48000","channels=1","sink_properties=device.description=ListenerTestSink",
+                      capture_output=True,text=True)
+    if loaded.returncode: sys.exit("could not create PipeWire fixture sink: "+loaded.stderr)
+    deadline=time.time()+20; sources=[]
+    while time.time()<deadline:
+        sources=run_client(rundir,"pactl","list","short","sources",capture_output=True,text=True).stdout.splitlines()
+        if len(sources)==1 and sink+".monitor" in sources[0]: break
+        time.sleep(.1)
+    if len(sources)!=1 or sink+".monitor" not in sources[0]: sys.exit("private graph is not exactly the fixture monitor: "+repr(sources))
+    nodes_after=_nodes(rundir)
+    with open(p["pid"],"w") as f: json.dump({"pipewire":core.pid,"policy":policy.pid,"pipewire_pulse":pulse.pid},f)
+    inventory = graph_inventory(rundir)
+    if inventory["devices"]:
+        sys.exit("private fixture graph unexpectedly contains a PipeWire Device")
+
+    info={"pid":core.pid,"pulse_pid":pulse.pid,"sink":sink,"source":sink+".monitor","PULSE_SERVER":"unix:"+p["sock"],
+          "XDG_RUNTIME_DIR":p["runtime"],"nodes_before":nodes_before,"nodes_after":nodes_after,
+          "inventory":inventory}
+    with open(p["meta"],"w") as f: json.dump(info,f)
+    if wav: play_cmd(rundir,wav,background=True,loops=loop)
+    print(json.dumps(info)); return info
 
 
-def meta(rundir):
-    return json.load(open(paths(rundir)["meta"]))
+def meta(rundir): return json.load(open(paths(rundir)["meta"]))
 
 
-def play_cmd(rundir, wav, background=False, loops=1):
-    sink = meta(rundir)["sink"]
+def play_cmd(rundir,wav,background=False,loops=1):
+    sink=meta(rundir)["sink"]
+    player=os.path.join(pulse_bin_dir(),"paplay")
+    argv=[player,"--device="+sink,os.path.abspath(wav)]
     if background:
-        script = "for i in $(seq %d); do %s --device=%s %s || exit 1; done" % (
-            loops, os.path.join(pulse_bin_dir(), "paplay"), sink, subprocess.list2cmdline([os.path.abspath(wav)]))
-        pr = subprocess.Popen(["sh", "-c", script], env=client_env(rundir), start_new_session=True)
-        return pr
+        script="for i in $(seq %d); do %s || exit 1; done"%(loops,subprocess.list2cmdline(argv))
+        return subprocess.Popen(["sh","-c",script],env=client_env(rundir),start_new_session=True)
     for _ in range(loops):
-        r = run_client(rundir, "paplay", "--device=" + sink, os.path.abspath(wav))
-        if r.returncode:
-            sys.exit("paplay failed (%d)" % r.returncode)
+        result=subprocess.run(argv,env=client_env(rundir))
+        if result.returncode: sys.exit("pw-play failed (%d)"%result.returncode)
 
 
-def await_capture(rundir, timeout=15.0, count=1):
-    """Block until `count` capture streams are connected to the private daemon (parecord needs about a second)."""
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        r = run_client(rundir, "pactl", "list", "short", "source-outputs", capture_output=True, text=True)
-        if len([l for l in r.stdout.splitlines() if l.strip()]) >= count:
-            time.sleep(0.3)
-            return True
-        time.sleep(0.1)
+def await_capture(rundir,timeout=15.0,count=1):
+    deadline=time.time()+timeout
+    while time.time()<deadline:
+        result=run_client(rundir,"pactl","list","short","source-outputs",capture_output=True,text=True)
+        if len([line for line in result.stdout.splitlines() if line.strip()])>=count:
+            time.sleep(.3); return True
+        time.sleep(.1)
     return False
 
 
 def stop(rundir):
-    pid = _pid(rundir)
-    if pid and _alive(pid):
-        os.kill(pid, signal.SIGTERM)
-        for _ in range(100):
-            if not _alive(pid):
-                break
-            time.sleep(0.1)
-        else:
-            os.kill(pid, signal.SIGKILL)
-    p = paths(rundir)
-    if os.path.exists(p["sock"]):
-        os.unlink(p["sock"])
-    print(json.dumps({"stopped": bool(pid)}))
-
+    pids=_pids(rundir)
+    for name in ("pipewire_pulse","policy","pipewire"):
+        pid=pids.get(name)
+        if pid and _alive(pid):
+            os.kill(pid,signal.SIGTERM)
+            for _ in range(100):
+                if not _alive(pid): break
+                time.sleep(.05)
+            else: os.kill(pid,signal.SIGKILL)
+    print(json.dumps({"stopped":bool(pids)}))
 
 def selftest():
     sys.path.insert(0, HERE)
@@ -224,6 +263,9 @@ def selftest():
         rec = popen_client(rundir, "parecord", "--device=" + info["source"], "--rate=16000", "--channels=1",
                            "--format=s16le", "--file-format=wav", cap)
         check("capture stream connected", await_capture(rundir))
+        # A connected Pulse source-output can still be corked for its first scheduling turn.
+        # Give the synthetic graph a full fragment before the first oracle tone.
+        time.sleep(1.0)
         play_cmd(rundir, wav)
         time.sleep(0.5)
         rec.send_signal(signal.SIGINT)

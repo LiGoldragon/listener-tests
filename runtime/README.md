@@ -1,22 +1,23 @@
 # Listener runtime scenarios
 
 Scenarios that run the built Listener binaries end to end, each in a private stack: a private
-session bus, a PulseAudio null-sink daemon, loopback OpenAI and Gemini fixtures, a notification
+session bus, a private PipeWire graph with one synthetic monitor, loopback transcription fixtures, a notification
 fixture, and a desktop sink that records what the paste and copy programs receive. The live
-listener, the live Nexus and the real bus and Pulse daemon are never addressed.
+Listener, the live Nexus, the real bus and the host audio graph are never addressed.
 
 ## One command
 
 ```sh
-LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh            # every scenario
-LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh NAME...    # named scenarios
+PRIVATE_CAPTURE_CHECK=<path> EMISSION_PROBE=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh  # every scenario
+PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh NAME...    # named scenarios
 ```
 
 - `LISTENER_BIN_DIR` holds `listener`, `listener-meta`, `listener-nexus` and `listener-translator`,
   built from the candidate source (the packaged `bin/` of the candidate build works).
-- `PULSE_BIN_DIR` holds `pulseaudio`, `paplay`, `parecord` and `pactl` (PulseAudio 17.0 was used).
+- `PULSE_BIN_DIR` holds `paplay`, `parecord` and `pactl`.
 - Also on `PATH`: `python3` (standard library only), `dbus-daemon`, `opusinfo` (opus-tools), and
-  `ffmpeg` or `opusdec` for the independent oracle.
+  `ffmpeg` or `opusdec` for the independent oracle, plus `pipewire`, `pipewire-pulse`, `pw-cli`, `pw-dump`
+  and `wireplumber` for the isolated graph.
 - `run.sh` exits 0 only when every judged check of every named scenario passes. It prints the
   work directory and `results.jsonl`, one JSON line per scenario with each check's name, result and
   detail.
@@ -24,15 +25,15 @@ LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh NAME...    # named sce
   directory under `TMPDIR`), `LISTENER_RIG_SOCK_ROOT` (where the short socket directory is made;
   default `XDG_RUNTIME_DIR`), `PYTHON`.
 
-Each scenario runs in its own process and is torn down before the next starts: fixed loopback ports
-are used, so scenarios never overlap.
+Each scenario runs in its own process and is torn down before the next starts. The kernel assigns
+fresh loopback ports, so stale fixtures cannot satisfy another scenario's readiness probe.
 
 ## What is real, and what is a stand-in
 
 | Part | Grade | Note |
 | --- | --- | --- |
 | Nexus, Translator, `listener`, `listener-meta`, the Memory state machine, delivery claims, recovery | exercised | Built binaries, real processes, real sockets |
-| Capture and Opus encoding, the kept file | exercised for encoding | The source is a private null-sink monitor, not a microphone |
+| Capture and Opus encoding, the kept file | exercised for encoding | The source is the only monitor in a private PipeWire graph, not a microphone |
 | OpenAI and Gemini HTTP | client exercised | The service is a protocol-shaped loopback fixture |
 | The transcription result | stand-in | The fixture decodes the uploaded Opus with an independent oracle and answers with the utterance ids |
 | The credential | stand-in | A program prints a fixed fixture key. It is not a credential |
@@ -40,7 +41,7 @@ are used, so scenarios never overlap.
 | Notification | the D-Bus call exercised | The service is a fixture that accepts, refuses or answers with a wrong type |
 | Process death | exercised | `SIGKILL`, not power loss |
 
-The judges are not the Listener's own output: the kept file (`opusinfo` and the oracle), the
+The judges are not only the Listener's own output: the kept file (`opusinfo` and the oracle), the
 uploaded bytes (sha256), the fixture request and notify logs, the desk receipts, the Jobs view,
 the subscriber's frames, and the store file.
 
@@ -48,12 +49,25 @@ the subscriber's frames, and the store file.
 
 | Scenario | Proves |
 | --- | --- |
+| `private_source_guard`, `guard_refuses_default`, `guard_refuses_external_server` | The private graph and exact source/server are proven before recording; unsafe configurations fail closed without a capture |
+| `missing_source_refused` | A named source absent from the private graph is refused without falling through to hardware |
+| `live_capture_artifacts` | Synthetic source samples reach the live file unchanged, the end mark follows the last write, and kept Opus remains valid |
+| `realtime_out_of_order` | Real websocket commits may complete out of order but are joined in stream order; session configuration is exact |
+| `realtime_reopen` | A dropped pending span is replayed byte-identically once after reconnect; a later distinct span remains distinct |
+| `realtime_interrupted_partial` | A provider closes after completing one span while recording continues; the completed prefix stays and the next backend follows only the remaining growing sound |
+| `realtime_partial_after_raw_failure` | After one live span completes, raw ENOSPC stalls that stream; completed text stays and the file backend receives only the suffix from kept Opus |
+| `live_backend_fallback` | Live A fails mid-recording and live B catches up byte-identically from the stream's beginning before stop |
+| `live_stall_fallback` | A withheld live completion reaches its deadline and the completed-file backend succeeds without partial live text |
+| `nonblocking_next_recording` | A third press begins the next recording while the previous job is still hearing |
+| `cancel_disconnects_live`, `streaming_crash_recovery` | Cancel erases live artifacts and disconnects; Open recovers a crashed streaming recording from kept audio |
+| `page_sync_writer`, `gated_finish`, `full_live_stream` | A normal-page or final sync does not block capture or the next job; raw and kept Opus stay whole, and injected live ENOSPC does not interrupt Opus or file fallback |
 | `happy_openai` | Toggle, kept decodable Ogg Opus, one transcription request with the expected shape, persisted text, focused delivery once |
 | `happy_gemini` | Gemini request shape, key header, inline audio byte-identical to the kept file |
 | `ordering_asrecorded` | A second recording begins during the first transcription; AsRecorded delivers in recording order |
 | `ordering_asready` | Both recordings are delivered; readiness order is observed, not asserted |
 | `blocker` | Jobs waiting behind an occupied claim drain in recording order once the blocker is released |
 | `failure` | Fallback after HTTP 500, exhaustion keeps audio and Retranscribe delivers, zero candidates, non-loopback HTTP refused, malformed reply, missing credential |
+| `desktop_deadline` | A hung paste times out without replay or fallback copy; its child exits and the next job delivers normally |
 | `uncertain_paste_translator` | The Translator is killed mid-paste: the paste is settled Kept, no copy fallback, the orphaned paste completes once |
 | `uncertain_paste_nexus` | The Nexus is killed mid-paste: the claim is settled on Open, Jobs is empty, no replay |
 | `restart_settles_paste_nexus` | An unanswered paste is never replayed: three Nexus opens, each with the paste still blocked or released; the receipts stay at one invocation |
@@ -68,7 +82,7 @@ the subscriber's frames, and the store file.
 | `slow_subscriber_meta`, `slow_subscriber_ordinary` | A stopped subscriber past capacity converges by a replacement snapshot and misses no removal |
 | `notify_typed` | Accepted, refused and wrong-type notifications are judged by the service's own log; a refused notification does not stop the job settling |
 | `repeated_restart` | Three Open cycles on an idle store: no replay, history intact |
-| `unsubmitted` | The Translator is down while a recording runs: the end press is refused Unsubmitted, and after it returns the same end press delivers once |
+| `unsubmitted` | The Translator is down while a recording runs: a read-only request is refused Unsubmitted; after it returns, the same job ends and delivers once |
 | `failure_limits` | A backend slower than its timeout fails; a redirect is not followed |
 | `delivery_modes` | Paste failure falls back to copy; Copied uses only copy; Kept makes no desktop effect and the text stays recallable |
 | `refusals` | Typed refusals (unknown backend, no backend, nothing kept, no such job, invalid value) with no effect |
@@ -78,12 +92,22 @@ the subscriber's frames, and the store file.
 Sockets live in a fresh directory of mode 0700 under `LISTENER_RIG_SOCK_ROOT`, named `lr-*`, and
 it is removed when `run.sh` exits. Every client call carries its own `XDG_RUNTIME_DIR`,
 `XDG_CONFIG_HOME` and `HOME`. The rig's dummy key is `rig-dummy-key-not-a-credential`; it protects
-nothing and is only the fixture services' expectation. The Pulse daemon strips inherited `PULSE_*`,
-`XDG_*` and `DBUS_*` variables and listens only on its own socket. The loopback fixtures listen on
-127.0.0.1 ports 18123 and 18124.
+nothing and is only the fixture services' expectation. The PipeWire processes strip inherited
+`PULSE_*`, `PIPEWIRE_*`, `XDG_*` and `DBUS_*` variables; the compatibility server listens only on
+its private socket. Before Toggle, the rig reads the actual Listener configuration and graph and
+refuses Default sources, foreign servers, unexpected nodes or processes it does not own. Loopback
+fixture ports are assigned afresh by the kernel.
 
 ## Limits
 
 The rig does not exercise a real microphone, the real desktop, real OpenAI or Gemini services,
 real unplug or sleep, power loss, or long runs. Those need a consented trial and are not part of
 this command.
+
+Build the independent sender with `cargo build --features datom --examples` in this test
+repository. For the full suite, set `EMISSION_PROBE` to that executable. Also
+set `PRIVATE_CAPTURE_CHECK` to the sibling `private_capture` executable: the recording
+preflight decodes the actual meta reply and checks its typed server and source. To
+run only its loopback session checks, name `emission_sessions` on the same
+command. This case sends Listen directly to the real translator: no recording
+or audio server is opened. Its observations are in `emission_sessions.json`.

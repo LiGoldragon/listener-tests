@@ -1,0 +1,78 @@
+use listener_emission::{Emission, Listen_Data, Listening_Data, Outcome};
+use listener_library::*;
+use nexus::{EmissionSender, Sending};
+use signal::FrameCapacity;
+use std::{path::PathBuf, process::ExitCode};
+
+fn value(name: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| panic!("{name} must be set"))
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let directory = Directory(value("LIVE_DIRECTORY"));
+    let job_id = JobId(value("JOB_ID"));
+    let seconds = value("TIMEOUT_SECONDS").parse::<i64>().expect("timeout");
+    let shortest = value("SHORTEST_MILLISECONDS")
+        .parse::<i64>()
+        .expect("shortest");
+    let outcome: Result<Outcome, _> = EmissionSender {
+        socket_path: PathBuf::from(value("EMISSION_SOCKET")),
+        frame_capacity: FrameCapacity::default(),
+    }
+    .send(Emission::Listen(Listen_Data {
+        program: Program(value("SECRET_PROGRAM")),
+        live_location: LiveLocation { directory, job_id },
+        live_format: LiveFormat {
+            sample_rate: SampleRate(48_000),
+            channels: Channels::Mono,
+        },
+        backend: Backend {
+            backend_name: BackendName("fixture-live".into()),
+            protocol: Protocol::OpenAiRealtimeTranscription(Streaming {
+                sample_rate: SampleRate(24_000),
+                chunk: Chunk(Milliseconds(100)),
+                shortest: Shortest(Milliseconds(shortest)),
+            }),
+            service_address: ServiceAddress(value("SERVICE_ADDRESS")),
+            model_name: ModelName("configured-model".into()),
+            secret_entry: SecretEntry("fixture-key".into()),
+            language: Language("en".into()),
+            instruction: Instruction("Keep every restart.".into()),
+            timeout: Timeout(Seconds(seconds)),
+        },
+        term_vector: vec![Term("Criome".into()), Term("Listener".into())],
+        segmenting: Segmenting {
+            quiet: Quiet(Decibels(-50)),
+            pause: Pause(Milliseconds(300)),
+            longest: Longest(Seconds(10)),
+            joiner: Joiner(Text(" | ".into())),
+        },
+        stall: Stall(Seconds(1)),
+        reopenings: Reopenings(2),
+        sample_position_option: None,
+    }))
+    .await;
+    match outcome {
+        Ok(Outcome::Listening(Listening_Data::Heard(heard))) => {
+            println!("HEARD\t{}", heard.text.0);
+            ExitCode::SUCCESS
+        }
+        Ok(Outcome::Listening(Listening_Data::Failure(failure))) => {
+            println!("FAILURE\t{}", failure.0);
+            ExitCode::from(3)
+        }
+        Ok(Outcome::Listening(Listening_Data::Partial(partial))) => {
+            println!("PARTIAL\t{partial:?}");
+            ExitCode::from(6)
+        }
+        Ok(other) => {
+            println!("WRONG\t{other:?}");
+            ExitCode::from(4)
+        }
+        Err(error) => {
+            println!("UNOBSERVED\t{error:?}");
+            ExitCode::from(5)
+        }
+    }
+}
