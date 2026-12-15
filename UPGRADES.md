@@ -1,5 +1,22 @@
 # Upgrades
 
+## 0.3.2 — Cancel while opening, with a long chunk
+
+One new runtime scenario, `cancel_opening_long_chunk`: the control for Listener 1.3.4's withdrawal
+watch. It is `cancel_while_opening` with the live backend's streaming chunk at 10 000 ms
+(`Configuration` accepts it; the rig's `config_datom` takes `live_chunk`, default 100) and the
+provider's hold at 15 s, so that a withdrawal seen only once a chunk could not pass. It makes the same
+seven checks, among them: the fixture sees the connection end within 1.5 s of the Cancel reply, with
+the measured time in the detail. The scenario function is the one of `cancel_while_opening`, with the
+chunk and the hold as parameters. Pinned to Listener 1.3.4 (54b42e4: listener-wire, listener-memory,
+listener-emission; the contracts are unchanged).
+- On Listener 1.3.3, which looked for the stream once a chunk, the connection ended 9.582 s and
+  9.587 s after the Cancel reply (2 of 2 runs failed that check; 10.0 s after the session update);
+  `cancel_while_opening` (100 ms chunk) passed there at 0.092 s.
+- On Listener 1.3.4, which watches the stream's directory with inotify, it ended at the Cancel reply
+  (-0.0, -0.0 and 0.004 s: 3 of 3 runs passed, 7 of 7 checks).
+- Rig run against 1.3.4: all 60 scenarios of the Python rig pass (358 checks), and `emission_sessions` passes.
+
 ## 0.3.1 — Cancel while the provider is still opening
 
 One new runtime scenario, `cancel_while_opening` (fails on Listener 1.3.2, passes on 1.3.3), and the

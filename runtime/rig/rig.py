@@ -755,8 +755,10 @@ def phrase_said(parts, **fills):
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
                  delivery="Pasted", sequence="AsRecorded", audio_kept="Forever", text_kept="Forever",
                  live=False, live_dir=None, stall=5, reopenings=3,
-                 start_deadline=2, desktop_deadline=5, live_shortest=0, wording=None):
-    protocol = ("OpenAiRealtimeTranscription.{ 24000 100 %d }" % live_shortest if live else "OpenAiTranscription")
+                 start_deadline=2, desktop_deadline=5, live_shortest=0, wording=None,
+                 live_chunk=100):
+    protocol = ("OpenAiRealtimeTranscription.{ 24000 %d %d }" % (live_chunk, live_shortest) if live
+                else "OpenAiTranscription")
     address = ("ws://127.0.0.1:%d/v1/realtime?intent=transcription" % REALTIME_PORT if live
                else "http://127.0.0.1:%d" % OPENAI_PORT)
     default_backend = ("{ fixture %s %s fixture-model fixture-key en "

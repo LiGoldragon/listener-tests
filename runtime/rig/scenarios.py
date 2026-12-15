@@ -1693,14 +1693,19 @@ def s_cancel_disconnects_live(rig, c):
 
 OPENING_HOLD = 6.0     # seconds the provider holds back session.updated
 OPENING_END_BOUND = 1.5  # seconds after the Cancel reply within which the connection must end
+LONG_CHUNK_MS = 10000    # the long-chunk control: the live backend's streaming chunk, in milliseconds
+LONG_CHUNK_HOLD = 15.0   # longer than one chunk, so that a withdrawal seen once a chunk could not pass
 
 
-def s_cancel_while_opening(rig, c):
+def s_cancel_while_opening(rig, c, chunk_ms=100, hold=OPENING_HOLD):
     """Cancel while the realtime provider has not yet acknowledged the session: the fixture received the
     session update and holds session.updated back. Cancel must still end the connection, promptly, with no
-    audio sent, no reconnect, and the slot freed. Every check is read from the fixture's log."""
-    stack(rig, config=R.config_datom(live=True, stall=20, reopenings=2))
-    rig.set_realtime_plan("normal", ["never"], session_updated_hold=OPENING_HOLD)
+    audio sent, no reconnect, and the slot freed. Every check is read from the fixture's log.
+    The long-chunk control runs it with the streaming chunk at 10 000 ms and the hold at 15 s: the time to the
+    end of the connection must not depend on the chunk."""
+    stack(rig, config=R.config_datom(live=True, stall=20, reopenings=2, live_chunk=chunk_ms))
+    rig.set_realtime_plan("normal", ["never"], session_updated_hold=hold)
+    c.note("streaming chunk milliseconds", chunk_ms)
     rc, out, err = rig.listener("Toggle", label="cancel-opening:start")
     c.ok("live capture starts", out.startswith("Toggled.Began."), (out, err))
     if not out.startswith("Toggled.Began."): return
@@ -1721,7 +1726,7 @@ def s_cancel_while_opening(rig, c):
     replied = time.time()
     c.ok("Cancel answers Cancelled for the job", out == "Cancelled." + jid, (out, err))
     # The observation lasts the hold plus a second after the session update, whatever happens first.
-    observe_until = session_at + OPENING_HOLD + 1.0
+    observe_until = session_at + hold + 1.0
     ended = []
     while time.time() < observe_until:
         ended = [x for x in rig.realtime_log() if x.get("event") in ("closed", "disconnected")]
@@ -1732,7 +1737,7 @@ def s_cancel_while_opening(rig, c):
          seconds is not None and seconds <= OPENING_END_BOUND,
          {"end_event": ended[0] if ended else None, "seconds_after_cancel_reply": seconds,
           "seconds_ended_by_hold": None if seconds is None else (ended[0]["at"] - session_at),
-          "hold": OPENING_HOLD, "observed_without_end_seconds": None if ended else round(time.time() - replied, 3)})
+          "hold": hold, "chunk_ms": chunk_ms, "observed_without_end_seconds": None if ended else round(time.time() - replied, 3)})
     c.note("seconds from the Cancel reply to the connection end at the fixture", seconds)
     remaining = observe_until - time.time()
     if remaining > 0: time.sleep(remaining)
@@ -2036,6 +2041,7 @@ SCENARIOS = {
     "nonblocking_next_recording": lambda r, c: s_nonblocking_next_recording(r, c),
     "cancel_disconnects_live": lambda r, c: s_cancel_disconnects_live(r, c),
     "cancel_while_opening": lambda r, c: s_cancel_while_opening(r, c),
+    "cancel_opening_long_chunk": lambda r, c: s_cancel_while_opening(r, c, LONG_CHUNK_MS, LONG_CHUNK_HOLD),
     "streaming_crash_recovery": lambda r, c: s_streaming_crash_recovery(r, c),
     "private_source_guard": lambda r, c: s_private_source_guard(r, c),
     "missing_source_refused": lambda r, c: s_missing_source_refused_without_fallback(r, c),
