@@ -1,5 +1,24 @@
 # Upgrades
 
+## 0.3.3 — A Listen with its whole directory missing
+
+One new case in `emission_sessions` (`runtime/emissions/direct.py`), `missing_directory`; the
+runtime scenarios are unchanged. It answers the audit u00z finding of Listener 1.3.4: a Listen whose
+live stream and live directory are both absent could not arm the inotify watch, opened one provider
+connection and answered `StreamStalled` after the stall, where 1.3.3 answered `LiveAudioUnreadable`
+at once with no connection. The probe sends such a Listen (the directory a fresh path under the
+probe's own private root, never created; the `probe` method takes an optional `directory`) and judges
+three things: the answer is `FAILURE\tLiveAudioUnreadable` with exit 3, as `missing_audio`; it came
+within 1.0 s; the realtime fixture's log has no new `connected` row for it (the source `drop_caller`
+already uses). It records `answered_seconds` and `new_connections` in `emission_sessions.json`, and
+the case is part of the final verdict. `missing_audio` is as it was. Pinned to Listener 1.3.5
+(56030d2: listener-wire, listener-memory, listener-emission; the contracts are unchanged).
+- On Listener 1.3.4 (54b42e4) `missing_directory` fails, 2 of 2 runs: `FAILURE\tStreamStalled` after 1.004 s
+  (the Listen's stall is one second) with one new provider connection; `emission_sessions` exits 1.
+- On Listener 1.3.5 it passes, 3 of 3 runs: `FAILURE\tLiveAudioUnreadable` after 0.002 s with no new
+  connection, and `emission_sessions` exits 0 (0.001 s in the whole rig's run).
+- Rig run against 1.3.5: all 60 scenarios of the Python rig pass (358 checks), and `emission_sessions` passes.
+
 ## 0.3.2 — Cancel while opening, with a long chunk
 
 One new runtime scenario, `cancel_opening_long_chunk`: the control for Listener 1.3.4's withdrawal

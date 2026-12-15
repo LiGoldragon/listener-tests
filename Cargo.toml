@@ -1,6 +1,6 @@
 [package]
 name = "listener-tests"
-version = "0.3.2"
+version = "0.3.3"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -20,15 +20,15 @@ signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev 
 meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "1664c8b563edf43e2accb081987158dc7ff050ef", default-features = false }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "f8483cd7f8ad45ccf4067768bc8999a6b3ecfa6f", default-features = false }
 shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "ec4980317a06b2d0c2d3430e6d4f9e6dd47c7eb0", default-features = false }
-listener-wire = { git = "https://github.com/LiGoldragon/listener", rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8", default-features = false }
+listener-wire = { git = "https://github.com/LiGoldragon/listener", rev = "56030d22f8d06fcb46924cad21695139961cedfe", default-features = false }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a1ac58df32f19d6a9c846735ddef72321a" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "f95dddeecaddf1a2ce9314e653c68862cc575e4d", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 tempfile = "3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro", "channel", "io", "sink"] }
 # listener-memory and listener-emission are one Listener source.
-listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8", default-features = false }
-listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8", default-features = false }
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "56030d22f8d06fcb46924cad21695139961cedfe", default-features = false }
+listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "56030d22f8d06fcb46924cad21695139961cedfe", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

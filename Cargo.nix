@@ -959,13 +959,13 @@ rec {
       };
       "listener-emission" = rec {
         crateName = "listener-emission";
-        version = "1.3.4";
+        version = "1.3.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8";
-          sha256 = "0ik77rn4pxw2z4q7a7nw2rapyxvp5dl0dp8a5lhc9s9wsianr3hj";
+          rev = "56030d22f8d06fcb46924cad21695139961cedfe";
+          sha256 = "1id3wpsrq513jm4qs87jwm72y2vdyxhikxfsgnhjqbing19kyls2";
         };
         libName = "listener_emission";
         dependencies = [
@@ -993,8 +993,8 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" ];
-          "emitting" = [ "dep:base64" "dep:futures-util" "dep:listener-place" "dep:listener-recording" "dep:ogg" "dep:rustix" "dep:rustls" "dep:serde_json" "dep:signal" "dep:tokio" "dep:tokio-rustls" "dep:tokio-tungstenite" "dep:translator-contract" "dep:ureq" "dep:webpki-roots" "dep:zbus" ];
+          "datom" = [ "dep:datom-codec" "dep:protos" "listener-library/datom" ];
+          "emitting" = [ "datom" "dep:base64" "dep:futures-util" "dep:listener-place" "dep:listener-recording" "dep:ogg" "dep:rustix" "dep:rustls" "dep:serde_json" "dep:signal" "dep:tokio" "dep:tokio-rustls" "dep:tokio-tungstenite" "dep:translator-contract" "dep:ureq" "dep:webpki-roots" "dep:zbus" ];
         };
         resolvedDefaultFeatures = [ "default" ];
       };
@@ -1068,13 +1068,13 @@ rec {
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "1.3.4";
+        version = "1.3.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8";
-          sha256 = "0ik77rn4pxw2z4q7a7nw2rapyxvp5dl0dp8a5lhc9s9wsianr3hj";
+          rev = "56030d22f8d06fcb46924cad21695139961cedfe";
+          sha256 = "1id3wpsrq513jm4qs87jwm72y2vdyxhikxfsgnhjqbing19kyls2";
         };
         libName = "listener_memory";
         dependencies = [
@@ -1144,13 +1144,13 @@ rec {
       };
       "listener-place" = rec {
         crateName = "listener-place";
-        version = "1.3.4";
+        version = "1.3.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8";
-          sha256 = "0ik77rn4pxw2z4q7a7nw2rapyxvp5dl0dp8a5lhc9s9wsianr3hj";
+          rev = "56030d22f8d06fcb46924cad21695139961cedfe";
+          sha256 = "1id3wpsrq513jm4qs87jwm72y2vdyxhikxfsgnhjqbing19kyls2";
         };
         libName = "listener_place";
         dependencies = [
@@ -1194,7 +1194,7 @@ rec {
       };
       "listener-tests" = rec {
         crateName = "listener-tests";
-        version = "0.3.2";
+        version = "0.3.3";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "listener_tests";
@@ -1283,13 +1283,13 @@ rec {
       };
       "listener-wire" = rec {
         crateName = "listener-wire";
-        version = "1.3.4";
+        version = "1.3.5";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "54b42e4dc2e0c5e4a940b482e61b1756945b25f8";
-          sha256 = "0ik77rn4pxw2z4q7a7nw2rapyxvp5dl0dp8a5lhc9s9wsianr3hj";
+          rev = "56030d22f8d06fcb46924cad21695139961cedfe";
+          sha256 = "1id3wpsrq513jm4qs87jwm72y2vdyxhikxfsgnhjqbing19kyls2";
         };
         libName = "listener_wire";
         dependencies = [

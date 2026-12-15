@@ -146,7 +146,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `failure_limits` | A backend slower than its timeout fails; a redirect is not followed |
 | `delivery_modes` | Paste failure falls back to copy; Copied uses only copy; Kept makes no desktop effect and the text stays recallable |
 | `refusals` | Typed refusals (unknown backend, no backend, nothing kept, no such job, invalid value) with no effect |
-| `emission_sessions` | Run by `emissions/direct.py`, not by `scenarios.py`: the pair is started with only the realtime fixture, and the probe sends `Listen` emissions straight to `listener-translator.sock`. It judges reopen with identical replay, out-of-order completions joined in stream order, exact minimum padding of the final short span, a silent tail not sent, the stall and deadline failures, a dropped caller closing the provider connection, a stalled handshake, a whole silent span sent nowhere, and missing audio. Its observations are in `emission_sessions.json` |
+| `emission_sessions` | Run by `emissions/direct.py`, not by `scenarios.py`: the pair is started with only the realtime fixture, and the probe sends `Listen` emissions straight to `listener-translator.sock`. It judges reopen with identical replay, out-of-order completions joined in stream order, exact minimum padding of the final short span, a silent tail not sent, the stall and deadline failures, a dropped caller closing the provider connection, a stalled handshake, a whole silent span sent nowhere, missing audio, and a missing directory (`missing_directory`: a Listen whose live directory does not exist, a fresh path under the probe's own private root, never created: it must answer `FAILURE\tLiveAudioUnreadable`, exit 3, within 1.0 s, with no new `connected` row in the realtime fixture's log; Listener 1.3.4 answered `StreamStalled` after the stall with one connection). Its observations, the measured seconds and connection count of `missing_directory` among them, are in `emission_sessions.json` |
 
 ## Isolation
 
@@ -174,4 +174,8 @@ set `PRIVATE_CAPTURE_CHECK` to the sibling `private_capture` executable: the rec
 preflight decodes the actual meta reply and checks its typed server and source. To
 run only its loopback session checks, name `emission_sessions` on the same
 command. This case sends Listen directly to the real translator of a pair: no recording
-or audio server is opened. Its observations are in `emission_sessions.json`.
+or audio server is opened. Its observations are in `emission_sessions.json`; for
+`missing_directory` they are `missing_directory` (exit and answer) and `missing_directory_oracle`
+(`answered_seconds`, the seconds from starting the probe to its answer; `new_connections`, the
+fixture's new `connected` rows; `directory_still_absent`). The missing_audio case keeps its own shape:
+the directory exists, the stream does not.

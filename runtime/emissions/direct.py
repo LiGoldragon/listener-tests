@@ -93,11 +93,11 @@ class Direct:
     def plan(self, mode, transcripts, **options):
         self.rig.set_realtime_plan(mode, transcripts, **options)
 
-    def probe(self, job, timeout=4, shortest=0):
+    def probe(self, job, timeout=4, shortest=0, directory=None):
         environment = R.service_env()
         environment.update({
             "EMISSION_SOCKET": str(Path(R.RUNTIME) / "listener-translator.sock"),
-            "LIVE_DIRECTORY": str(self.live), "JOB_ID": job,
+            "LIVE_DIRECTORY": str(self.live if directory is None else directory), "JOB_ID": job,
             "SECRET_PROGRAM": str(RIG / "bin" / "read-key"),
             "SERVICE_ADDRESS": "ws://127.0.0.1:%d/v1/realtime?intent=transcription" % R.REALTIME_PORT,
             "TIMEOUT_SECONDS": str(timeout),
@@ -280,6 +280,28 @@ def checks(direct):
     (direct.live / (job + ".end")).touch()
     result["missing_audio"] = finish(direct.probe(job))
 
+    # The live stream and its whole directory are absent: a fresh path under the probe's own
+    # private root, never created. Listener 1.3.4 could not arm its inotify watch on it and
+    # waited out the stall (3 s) with one provider connection open; 1.3.5 looks for the stream
+    # even when the watch cannot be armed, so the answer is LiveAudioUnreadable at once and the
+    # provider is never connected. The connection count is the fixture's own `connected` rows.
+    direct.plan("normal", ["unused"])
+    job = "2" * 32
+    absent = Path(R.RUN) / "absent-live"
+    assert not absent.exists()
+    known_connections = {r["connection"] for r in events("connected")}
+    started = time.monotonic()
+    process = direct.probe(job, directory=absent)
+    answer = finish(process)
+    answered_seconds = time.monotonic() - started
+    time.sleep(.5)
+    result["missing_directory"] = answer
+    result["missing_directory_oracle"] = {
+        "answered_seconds": round(answered_seconds, 3),
+        "new_connections": len({r["connection"] for r in events("connected")} - known_connections),
+        "directory_still_absent": not absent.exists(),
+    }
+
     print(json.dumps(result, indent=2, sort_keys=True))
     shape = result["session_shape"]
     transcription = shape["transcription"]
@@ -308,6 +330,11 @@ def checks(direct):
                            silent_tail["commit_count"] == 1 and
                            silent_tail["only_commit_exact"] and
                            silent_tail["source_unchanged"])
+    absent_oracle = result["missing_directory_oracle"]
+    missing_directory = (result["missing_directory"][:2] == (3, "FAILURE\tLiveAudioUnreadable") and
+                         absent_oracle["answered_seconds"] < 1.0 and
+                         absent_oracle["new_connections"] == 0 and
+                         absent_oracle["directory_still_absent"])
     deadline = (3, "FAILURE\tLiveDeadlineReached")
     stall = (3, "FAILURE\tStreamStalled")
     return 0 if all((ordered, reopened, replayed_identically, minimum_exact,
@@ -316,7 +343,8 @@ def checks(direct):
                      result["stall"][:2] == stall, result["deadline"][:2] == deadline,
                      result["handshake"][:2] == deadline, result["quiet"][:2] == (0, "HEARD"),
                      result["silence_commits"] == 0, result["missing_audio"][:2] ==
-                     (3, "FAILURE\tLiveAudioUnreadable"))) else 1
+                     (3, "FAILURE\tLiveAudioUnreadable"),
+                     missing_directory)) else 1
 
 
 if __name__ == "__main__":
