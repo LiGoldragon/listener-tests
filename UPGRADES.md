@@ -1,5 +1,20 @@
 # Upgrades
 
+## 0.3.4 — Repin to Listener 1.3.6
+
+No new scenario and no changed test: listener-wire, listener-memory and listener-emission are pinned
+to Listener 1.3.6 (366a470; its contracts, greetings and stored format are unchanged from 1.3.5).
+Listener 1.3.6 makes `Withdrawal::guarding` arm the watch and look for the live stream before any of
+the Listen's work, so a Listen whose stream or directory is already absent makes no credential call
+and no connection; and listener-paste judges the window id by its JSON spelling.
+- `emission_sessions` against 1.3.6 (package vc9zc68v), 3 of 3 runs plus once inside the whole rig:
+  exit 0; `missing_directory` is `FAILURE\tLiveAudioUnreadable` after 0.002 s with 0 new connections
+  and the directory still absent (0.002 s in the whole rig's run); `missing_audio` is
+  `FAILURE\tLiveAudioUnreadable`.
+- Whole rig against 1.3.6 (`runtime/run.sh` with no scenario named): exit 0; all 60 scenarios of the
+  Python rig pass (358 checks, none failed, no rerun needed). `cancel_while_opening` ended -0.0 s and
+  `cancel_opening_long_chunk` 0.004 s after the Cancel reply.
+
 ## 0.3.3 — A Listen with its whole directory missing
 
 One new case in `emission_sessions` (`runtime/emissions/direct.py`), `missing_directory`; the
