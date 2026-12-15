@@ -5,7 +5,7 @@ in a child process under a file-size limit or a strace fault are `tests/kernel_r
 binary of its own so that no store test reopens a store beside a spawning thread) and runtime
 scenarios that run the built Listener binaries end to end (`runtime/`).
 
-Version 0.3.0 tests Listener 1.3.2, the j820 line (the words as data, Matrix format 2) merged with
+Version 0.3.0 (and 0.3.1, which adds `cancel_while_opening`) tests Listener 1.3.3, the j820 line (the words as data, Matrix format 2) merged with
 the m83j line (the greeting cohort). Its configuration and the rig's carry a full `Wording` as their
 last field, and the rig has words of its own: every phrase begins `rig:` and names itself, so a
 notification is matched to the one phrase that made it. New scenarios cover the words (a Set round
@@ -17,8 +17,8 @@ is delivered on the next start, not skipped as Kept). `desktop_deadline` now has
 fork a grandchild and asserts the deadline ends the whole process group; `cancel_disconnects_live`
 asserts no audio reaches the realtime service after the Cancel reply; the recovery scenario judges the
 recovered job's one paste and every client call's exit status, no longer a search of Jobs and History
-for tries they do not show. UPGRADES.md lists every version. The Listener crates are pinned at Listener 1.3.2
-(5bc9b8c), the three contracts at the revs it pins (listener-library 6abf835, signal-listener 1796f19,
+for tries they do not show. UPGRADES.md lists every version. The Listener crates are pinned at Listener 1.3.3
+(365bd81), the three contracts at the revs it pins (listener-library 6abf835, signal-listener 1796f19,
 meta-signal-listener 1664c8b); `tests/greetings.rs` holds the golden digests of those contracts.
 
 Version 0.2.3 independently checks the composed greetings of Listener's

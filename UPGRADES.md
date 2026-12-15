@@ -1,5 +1,33 @@
 # Upgrades
 
+## 0.3.1 — Cancel while the provider is still opening
+
+One new runtime scenario, `cancel_while_opening` (fails on Listener 1.3.2, passes on 1.3.3), and the
+emission probe changed to create the live pcm before each Listen (below). Pinned to Listener 1.3.3. The
+realtime fixture receives the session update and holds `session.updated` back for six seconds
+(`ws_fixture.py`: the plan option `session_updated_hold`, default 0, the old immediate
+acknowledgement, so no other scenario changes). Cancel arrives in that hold; the fixture itself
+observes, not Listener's word: the connection ends within 1.5 s of the Cancel reply, no audio
+append at any time, no second connection during the hold plus a second, and the next Toggle begins.
+On 1.3.2 the connection stayed open for the whole observation (about 6.5 s after the Cancel reply,
+3 of 3 runs failed that check); on 1.3.3 it ends 0.06 to 0.10 s after the Cancel reply (3 of 3 runs
+pass, and the whole rig's run too).
+
+The Cargo pins of the listener crates (listener-wire, listener-memory, listener-emission) are at
+365bd81 (Listener 1.3.3); the contracts stay at the revs 1.3.3 pins. Rig run against 1.3.3: all 59
+scenarios of the Python rig pass (351 checks).
+
+`emission_sessions` first failed on 1.3.3 (3 of 3 runs), and the finding is resolved by a change to
+the probe (`runtime/emissions/direct.py`), not by a Listener change. The probe started a Listen and
+only then wrote the live pcm file; 1.3.2 waited for the file, and 1.3.3 answers
+`LiveAudioUnreadable` at once. That is intended: Listener's Nexus makes a job's live pcm before it
+sends the Listen and erases it only when the job is heard or cancelled, so for 1.3.3 a Listen whose
+pcm is missing has been withdrawn. A direct emission client has to do what the Nexus does, so every
+probe case now creates its live pcm before it starts the Listen (`Direct.listen`), except the case
+that tests a missing file (`missing_audio`), which starts with `Direct.probe` and keeps its
+expectation `LiveAudioUnreadable`. The reopen, stall and deadline cases still reopen, stall and hit
+the deadline. The probe passes on both 1.3.2 and 1.3.3.
+
 ## 0.3.0 — Listener 1.3.2: the words as data, the lines merged
 
 The j820 line (0.2.1, 0.2.2) merged with the m83j line (0.2.3), and the tests brought to Listener

@@ -109,6 +109,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `live_stall_fallback` | A withheld live completion reaches its deadline and the completed-file backend succeeds without partial live text |
 | `nonblocking_next_recording` | A third press begins the next recording while the previous job is still hearing |
 | `cancel_disconnects_live`, `streaming_crash_recovery` | Cancel erases live artifacts, disconnects, and no audio event reaches the realtime service after the Cancel reply; Open recovers a crashed streaming recording from kept audio |
+| `cancel_while_opening` | Cancel while the provider has received the session update but held back `session.updated` (six seconds): the fixture sees the connection end within 1.5 s of the Cancel reply, no audio append, no reconnect, and the next Toggle begins |
 | `page_sync_writer`, `gated_finish`, `full_live_stream` | A normal-page or final sync does not block capture or the next job; raw and kept Opus stay whole, and injected live ENOSPC does not interrupt Opus or file fallback |
 | `happy_openai` | Toggle, kept decodable Ogg Opus, one transcription request with the expected shape, persisted text, focused delivery once |
 | `happy_gemini` | Gemini request shape, key header, inline audio byte-identical to the kept file |

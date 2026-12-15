@@ -86,7 +86,21 @@ def serve_client(c, addr, control, log, shared):
             ev=json.loads(p); typ=ev.get("type"); append(log,{"event":"received","connection":conn,"type":typ})
             if typ=="session.update":
                 append(log,{"event":"session","connection":conn,"session":ev.get("session")})
-                send(c,{"type":"session.updated","session":{"type":"transcription"}})
+                # A plan may hold the acknowledgement back for seconds, as a provider still
+                # opening the session does. The hold runs on its own timer so this loop keeps
+                # reading and records the moment the client closes, whatever the hold.
+                hold=float(plan.get("session_updated_hold", 0) or 0)
+                if hold > 0:
+                    append(log,{"event":"session-updated-held","connection":conn,"seconds":hold})
+                    def acknowledge(c=c,conn=conn,hold=hold):
+                        try:
+                            send(c,{"type":"session.updated","session":{"type":"transcription"}})
+                            append(log,{"event":"session-updated-sent","connection":conn,"held":hold})
+                        except OSError:
+                            append(log,{"event":"session-updated-unsent","connection":conn,"held":hold})
+                    t=threading.Timer(hold,acknowledge); t.daemon=True; t.start()
+                else:
+                    send(c,{"type":"session.updated","session":{"type":"transcription"}})
             elif typ=="input_audio_buffer.append":
                 chunk=base64.b64decode(ev.get("audio","")); audio.extend(chunk)
                 append(log,{"event":"audio","connection":conn,"bytes":len(chunk),"sha256":hashlib.sha256(chunk).hexdigest()})

@@ -1691,6 +1691,63 @@ def s_cancel_disconnects_live(rig, c):
          not late, {"replied": replied, "late": late[:5], "count": len(late)})
 
 
+OPENING_HOLD = 6.0     # seconds the provider holds back session.updated
+OPENING_END_BOUND = 1.5  # seconds after the Cancel reply within which the connection must end
+
+
+def s_cancel_while_opening(rig, c):
+    """Cancel while the realtime provider has not yet acknowledged the session: the fixture received the
+    session update and holds session.updated back. Cancel must still end the connection, promptly, with no
+    audio sent, no reconnect, and the slot freed. Every check is read from the fixture's log."""
+    stack(rig, config=R.config_datom(live=True, stall=20, reopenings=2))
+    rig.set_realtime_plan("normal", ["never"], session_updated_hold=OPENING_HOLD)
+    rc, out, err = rig.listener("Toggle", label="cancel-opening:start")
+    c.ok("live capture starts", out.startswith("Toggled.Began."), (out, err))
+    if not out.startswith("Toggled.Began."): return
+    jid = out.rsplit(".", 1)[1]
+    # Voiced audio, so that audio would be on its way if the session were treated as open.
+    wav = make_wav(rig, "cancel-opening.wav", [7, 3, 12, 5, 9, 2])
+    assert A.await_capture(R.PA, timeout=10)
+    A.play_cmd(R.PA, wav, background=True)
+    connected = wait_realtime(rig, "connected", 1, 10)
+    session = wait_realtime(rig, "session", 1, 10)
+    c.ok("the fixture has the connection and the session update, and has not acknowledged it",
+         len(connected) == 1 and len(session) == 1 and
+         not [x for x in rig.realtime_log() if x.get("event") == "session-updated-sent"],
+         rig.realtime_log()[-6:])
+    if not session: return
+    session_at = session[0]["at"]
+    rc, out, err = rig.listener("Cancel", label="cancel-opening")
+    replied = time.time()
+    c.ok("Cancel answers Cancelled for the job", out == "Cancelled." + jid, (out, err))
+    # The observation lasts the hold plus a second after the session update, whatever happens first.
+    observe_until = session_at + OPENING_HOLD + 1.0
+    ended = []
+    while time.time() < observe_until:
+        ended = [x for x in rig.realtime_log() if x.get("event") in ("closed", "disconnected")]
+        if ended: break
+        time.sleep(0.05)
+    seconds = round(ended[0]["at"] - replied, 3) if ended else None
+    c.ok("the fixture sees the connection end within %.1f s of the Cancel reply" % OPENING_END_BOUND,
+         seconds is not None and seconds <= OPENING_END_BOUND,
+         {"end_event": ended[0] if ended else None, "seconds_after_cancel_reply": seconds,
+          "seconds_ended_by_hold": None if seconds is None else (ended[0]["at"] - session_at),
+          "hold": OPENING_HOLD, "observed_without_end_seconds": None if ended else round(time.time() - replied, 3)})
+    c.note("seconds from the Cancel reply to the connection end at the fixture", seconds)
+    remaining = observe_until - time.time()
+    if remaining > 0: time.sleep(remaining)
+    log = rig.realtime_log()
+    audio = [x for x in log if x.get("event") == "audio"]
+    c.ok("no audio append reached the fixture at any time", not audio, {"count": len(audio), "first": audio[:3]})
+    connections = [x for x in log if x.get("event") == "connected"]
+    c.ok("no second connection during the hold plus a second (reopenings configured at 2)",
+         len(connections) == 1, {"connections": connections})
+    rc, out, err = rig.listener("Toggle", label="cancel-opening:next")
+    c.ok("a next Toggle begins: the slot was freed", rc == 0 and out.startswith("Toggled.Began."), (out, err))
+    if out.startswith("Toggled.Began."):
+        rig.listener("Cancel", label="cancel-opening:next-cancel")
+
+
 def s_streaming_crash_recovery(rig, c):
     """Open after a recording crash replays repaired Opus through the streaming backend."""
     stack(rig, config=R.config_datom(live=True))
@@ -1978,6 +2035,7 @@ SCENARIOS = {
     "live_stall_fallback": lambda r, c: s_live_stall_fallback(r, c),
     "nonblocking_next_recording": lambda r, c: s_nonblocking_next_recording(r, c),
     "cancel_disconnects_live": lambda r, c: s_cancel_disconnects_live(r, c),
+    "cancel_while_opening": lambda r, c: s_cancel_while_opening(r, c),
     "streaming_crash_recovery": lambda r, c: s_streaming_crash_recovery(r, c),
     "private_source_guard": lambda r, c: s_private_source_guard(r, c),
     "missing_source_refused": lambda r, c: s_missing_source_refused_without_fallback(r, c),

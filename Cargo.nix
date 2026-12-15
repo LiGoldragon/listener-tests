@@ -959,13 +959,13 @@ rec {
       };
       "listener-emission" = rec {
         crateName = "listener-emission";
-        version = "1.3.2";
+        version = "1.3.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "5bc9b8cd69bd9593107d781261e1e809edef1f46";
-          sha256 = "1n6p3ym9b4v109ls7zxw54aksk0ki4fvi4yvn4xnv17r84yi4kms";
+          rev = "365bd8178c7ac760cc12fc3bb18f745680b8469c";
+          sha256 = "1nlz1hx2697kv92vpllnv2lm18nhlgjsqdkrwmjxxi3ynymny30j";
         };
         libName = "listener_emission";
         dependencies = [
@@ -1068,13 +1068,13 @@ rec {
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "1.3.2";
+        version = "1.3.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "5bc9b8cd69bd9593107d781261e1e809edef1f46";
-          sha256 = "1n6p3ym9b4v109ls7zxw54aksk0ki4fvi4yvn4xnv17r84yi4kms";
+          rev = "365bd8178c7ac760cc12fc3bb18f745680b8469c";
+          sha256 = "1nlz1hx2697kv92vpllnv2lm18nhlgjsqdkrwmjxxi3ynymny30j";
         };
         libName = "listener_memory";
         dependencies = [
@@ -1144,13 +1144,13 @@ rec {
       };
       "listener-place" = rec {
         crateName = "listener-place";
-        version = "1.3.2";
+        version = "1.3.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "5bc9b8cd69bd9593107d781261e1e809edef1f46";
-          sha256 = "1n6p3ym9b4v109ls7zxw54aksk0ki4fvi4yvn4xnv17r84yi4kms";
+          rev = "365bd8178c7ac760cc12fc3bb18f745680b8469c";
+          sha256 = "1nlz1hx2697kv92vpllnv2lm18nhlgjsqdkrwmjxxi3ynymny30j";
         };
         libName = "listener_place";
         dependencies = [
@@ -1194,7 +1194,7 @@ rec {
       };
       "listener-tests" = rec {
         crateName = "listener-tests";
-        version = "0.3.0";
+        version = "0.3.1";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "listener_tests";
@@ -1283,13 +1283,13 @@ rec {
       };
       "listener-wire" = rec {
         crateName = "listener-wire";
-        version = "1.3.2";
+        version = "1.3.3";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "5bc9b8cd69bd9593107d781261e1e809edef1f46";
-          sha256 = "1n6p3ym9b4v109ls7zxw54aksk0ki4fvi4yvn4xnv17r84yi4kms";
+          rev = "365bd8178c7ac760cc12fc3bb18f745680b8469c";
+          sha256 = "1nlz1hx2697kv92vpllnv2lm18nhlgjsqdkrwmjxxi3ynymny30j";
         };
         libName = "listener_wire";
         dependencies = [

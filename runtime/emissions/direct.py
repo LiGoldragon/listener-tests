@@ -111,6 +111,19 @@ class Direct:
         self.probes.append(process)
         return process
 
+    def listen(self, job, timeout=4, shortest=0):
+        """Start a Listen the way the Nexus does: the job's live pcm exists before the Listen.
+
+        Listener's Nexus makes a job's live pcm before it sends the Listen and erases it only when
+        the job is heard or cancelled. For Listener 1.3.3 and later a Listen whose pcm is missing
+        has therefore been withdrawn, and the Translator answers LiveAudioUnreadable at once; it
+        no longer waits for the file to appear. A direct emission client must do what the Nexus
+        does, so the pcm comes first and is empty until the case writes into it. Only the case
+        that tests a missing file starts its Listen with `probe`, without a pcm.
+        """
+        (self.live / (job + ".pcm")).touch()
+        return self.probe(job, timeout, shortest)
+
     def close(self):
         for probe in self.probes:
             if probe.poll() is None:
@@ -150,7 +163,7 @@ def checks(direct):
     # accepted connection exactly once.
     direct.plan("drop_after_commit", ["replayed"], drop_count=2, log_audio=True)
     job = "b" * 32
-    process = direct.probe(job, shortest=127)
+    process = direct.listen(job, shortest=127)
     direct.write(job, [samples()])
     result["reopen"] = finish(process)
     commits = events("commit")[-3:]
@@ -159,7 +172,7 @@ def checks(direct):
 
     direct.plan("out_of_order", ["first", "second"])
     job = "a" * 32
-    process = direct.probe(job)
+    process = direct.listen(job)
     audio_before = len(events("audio"))
     pcm = direct.live / (job + ".pcm")
     with pcm.open("wb", buffering=0) as stream:
@@ -186,7 +199,7 @@ def checks(direct):
                 log_audio=True)
     job = "9" * 32
     source, boundary, tail, padded = padding_case()
-    process = direct.probe(job, shortest=127)
+    process = direct.listen(job, shortest=127)
     before = len(events("commit"))
     direct.write(job, [source])
     result["minimum"] = finish(process)
@@ -210,7 +223,7 @@ def checks(direct):
     direct.plan("normal", ["voiced", "invented silence"], log_audio=True)
     job = "8" * 32
     source, committed = silent_tail_case()
-    process = direct.probe(job, shortest=127)
+    process = direct.listen(job, shortest=127)
     before = len(events("commit"))
     direct.write(job, [source])
     result["silent_tail"] = finish(process)
@@ -224,20 +237,20 @@ def checks(direct):
 
     direct.plan("normal", ["unused"])
     job = "c" * 32
-    process = direct.probe(job, timeout=5)
+    process = direct.listen(job, timeout=5)
     direct.write(job, [samples(.2, 0)], end=False)
     result["stall"] = finish(process)
 
     direct.plan("withhold", ["unused"])
     job = "d" * 32
-    process = direct.probe(job, timeout=1)
+    process = direct.listen(job, timeout=1)
     direct.write(job, [samples()])
     result["deadline"] = finish(process)
 
     direct.plan("withhold", ["unused"])
     job = "e" * 32
     known_connections = {r["connection"] for r in events("connected")}
-    process = direct.probe(job, timeout=20)
+    process = direct.listen(job, timeout=20)
     direct.write(job, [samples(.3, 0)], end=False)
     connection = wait_for(lambda: next((r["connection"] for r in events("audio")
                                        if r["connection"] not in known_connections), None))
@@ -248,7 +261,7 @@ def checks(direct):
 
     direct.plan("stall_handshake", [])
     job = "f" * 32
-    process = direct.probe(job, timeout=1)
+    process = direct.listen(job, timeout=1)
     direct.write(job, [samples(.3, 0)], end=False)
     result["handshake"] = finish(process, seconds=5)
     wait_for(lambda: events("handshake-peer-closed"))
@@ -258,7 +271,7 @@ def checks(direct):
     # It is a completed empty transcript, not a failed backend attempt.
     before_quiet = len(events("commit"))
     job = "0" * 32
-    process = direct.probe(job)
+    process = direct.listen(job)
     direct.write(job, [bytes(10 * 48_000 * 4)])
     result["quiet"] = finish(process)
     result["silence_commits"] = len(events("commit")) - before_quiet
