@@ -1268,7 +1268,7 @@ fn exhaustion_frees_the_delivery_order_under_both_sequence_policies() {
         }
         let tries = vec![Try {
             backend_name: BackendName("speech".into()),
-            failing: Failing::Failure(Failure("timeout".into())),
+            failing: Failing::Failure(Failure::Described(Detail("timeout".into()))),
         }];
         let first = exhaust(&memory, "first", tries.clone());
         assert_eq!(first.output, Output::Next(Next::Nothing));
@@ -1813,6 +1813,7 @@ fn configured_with(mut configuration: Configuration, set: &Set) -> Configuration
         Set::SecretProgram(program) => configuration.secret_program = SecretProgram(program),
         Set::AudioDirectory(directory) => configuration.audio_directory = AudioDirectory(directory),
         Set::RecordingSettings(settings) => configuration.recording_settings = settings,
+        Set::Wording(wording) => configuration.wording = wording,
         other => panic!("no fixture for {other:?}"),
     }
     configuration
@@ -3476,7 +3477,7 @@ fn written_store(fixture: &str) -> (TempDir, std::path::PathBuf) {
 
 // The configuration the Listener 1.1.0 store was written with, spelled out here on its own: the
 // 1.1.0 writer (fixtures/README.md) wrote it with 1.1.0's types, this is the current types'
-// reading of it.
+// reading of it. 1.1.0 kept no words, so the upgrade gives it the words 1.2.0 showed.
 fn written_configuration() -> Configuration {
     Configuration {
         backend_vector: vec![Backend {
@@ -3542,6 +3543,7 @@ fn written_configuration() -> Configuration {
             audio_durability: AudioDurability::SyncEachPage,
             gap_handling: GapHandling::Interrupt,
         },
+        wording: wording_1_2(),
     }
 }
 
@@ -3578,7 +3580,8 @@ fn written_record() -> listener_memory::state::Record {
                     },
                     Try {
                         backend_name: realtime(),
-                        failing: Failing::Failure(Failure("closed".into())),
+                        // 1.1.0 kept the failure as prose; the upgrade keeps its words as `Described`.
+                        failing: Failing::Failure(Failure::Described(Detail("closed".into()))),
                     },
                 ],
                 handing_option: None,
@@ -3741,4 +3744,86 @@ fn a_schema_one_future_or_malformed_store_is_refused_and_left_byte_for_byte_unch
         assert_eq!(std::fs::read(&legacy).unwrap(), before, "{fixture}");
         assert!(!directory.path().join(STORE).exists(), "{fixture}");
     }
+}
+
+// Listener 1.3.0 keeps the Nexus's words in its configuration. A Wording set whole is stored whole,
+// read back as it was set, and still there after a reopen. Catches a Set that is applied but not
+// kept, a wording that is read back changed or in part, and one that is lost with the process.
+#[test]
+fn a_wording_set_is_stored_whole_and_survives_a_reopen() {
+    let directory = TempDir::new().unwrap();
+    let memory = create(&directory, Sequence::AsReady);
+    assert_eq!(settings(&memory).wording, wording());
+    let changed = wording_changed();
+    assert_ne!(changed, wording());
+    apply(&memory, Set::Wording(changed.clone()));
+    assert_eq!(
+        settings(&memory),
+        configured_with(
+            configuration(Sequence::AsReady),
+            &Set::Wording(changed.clone())
+        )
+    );
+    drop(memory);
+    let reopened = reopen(&directory);
+    assert_eq!(settings(&reopened).wording, changed);
+}
+
+// A phrase holds only the slots its context can fill: a job in a status phrase, a detail in a
+// job's notification, and the rest of `unfillable_wordings`. A Create or a Set that brings one in
+// is refused as InvalidValue and leaves nothing behind. Catches a validation that covers a Set
+// but not a Create (or the reverse), covers some phrases and not others, or refuses after the
+// store has been written.
+#[test]
+fn a_wording_with_a_slot_its_phrase_cannot_fill_is_refused_on_create_and_on_set() {
+    let directory = TempDir::new().unwrap();
+    let refused_create = directory.path().join("refused").join("state.matrix");
+    for (what, unfillable) in unfillable_wordings() {
+        let result = definition_at(&refused_create).create(configured_with(
+            configuration(Sequence::AsReady),
+            &Set::Wording(unfillable),
+        ));
+        assert!(matches!(result, Err(Error::InvalidConfiguration)), "{what}");
+        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
+    }
+    let memory = create(&directory, Sequence::AsReady);
+    capture(&memory, "kept", 1, "kept text");
+    let before = memory.inspect().unwrap();
+    for (what, unfillable) in unfillable_wordings() {
+        assert_eq!(
+            observe(&memory, Input::Apply(Set::Wording(unfillable)), 2),
+            Output::Applying(Applying::InvalidValue),
+            "{what}"
+        );
+    }
+    drop(memory);
+    assert_eq!(reopen(&directory).inspect().unwrap(), before);
+}
+
+#[cfg(feature = "datom")]
+fn decode_whole<T: datom_codec::Composing>(text: &str) -> Result<T, datom_codec::Error> {
+    use datom_codec::{Actualizing, Budget, Potential};
+    Potential::<T>::from(text).actualize(&mut Budget {
+        remaining: 100_000,
+        reader: 100_000_usize.try_into().unwrap(),
+        depth: 0,
+        maximum_depth: 64,
+    })
+}
+
+// The words Listener 1.2.0 showed are kept as a datom beside Listener's upgrade, and a store from
+// before the words were kept takes them. This reads the same file here and compares it with the
+// words written out in this repository, so the datom, the Set that carries a wording, and the
+// words the upgraded stores above are compared with each agree.
+#[cfg(feature = "datom")]
+#[test]
+fn datom_spells_a_wording_and_the_words_1_2_0_showed_are_the_upgrade_datom() {
+    let frozen = include_str!("../fixtures/wording-1.2.datom").trim();
+    assert_eq!(decode_whole::<Wording>(frozen).unwrap(), wording_1_2());
+    let set: meta_signal_listener::Input =
+        decode_whole(&format!("Configure.Wording.{frozen}")).unwrap();
+    assert_eq!(
+        set,
+        meta_signal_listener::Input::Configure(Set::Wording(wording_1_2()))
+    );
 }

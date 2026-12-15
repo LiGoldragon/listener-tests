@@ -407,24 +407,38 @@ def s_blocker(rig, c):
 
 
 def s_desktop_deadline(rig, c):
-    """The owner releases an unanswered paste without a copy or a second paste."""
+    """The owner releases an unanswered paste without a copy or a second paste, and the deadline ends the
+    program's whole process group: the gated paste program starts a grandchild of its own group, and the
+    grandchild is gone as well as the program."""
     stack(rig, config=R.config_datom(desktop_deadline=2))
-    rig.set_desk(paste="gate", copy="ok")
+    rig.set_desk(paste="gate", copy="ok", fork=True)
     first = record(rig, "deadline-first", [3])
     assert wait_desk(rig, "paste", 1) == 1
     receipt = desk_received(rig, "paste")[0]
     c.ok("the first desktop operation reached the deliberately blocked program",
          receipt["planned"] == "gate" and receipt["text"] == expected_text([3]), receipt)
+    until = time.monotonic() + 10
+    grandchildren = []
+    while not grandchildren and time.monotonic() < until:
+        grandchildren = [x for x in rig.desk_log() if x["event"] == "grandchild"]
+        time.sleep(.05)
+    c.ok("the blocked program started a grandchild in its own process group",
+         len(grandchildren) == 1 and grandchildren[0]["parent"] == receipt["pid"]
+         and grandchildren[0]["group"] == os.getpgid(receipt["pid"]) and A._alive(grandchildren[0]["pid"]),
+         grandchildren)
     first_state = wait_job_gone_or_failed(rig, first["job"])
     c.ok("the stalled desktop operation retires without the gate being opened",
          first_state == "gone" and not desk_received(rig, "copy"), rig.desk_log())
     until = time.monotonic() + 5
-    while A._alive(receipt["pid"]) and time.monotonic() < until:
+    while any(A._alive(pid) for pid in [receipt["pid"]] + [x["pid"] for x in grandchildren]) \
+            and time.monotonic() < until:
         time.sleep(.05)
     c.ok("the unanswered child did not outlive its caller",
          not A._alive(receipt["pid"]) and not any(x["event"] == "released" for x in rig.desk_log()),
          rig.desk_log())
-    rig.set_desk(paste="ok")
+    c.ok("the grandchild did not outlive it either: the deadline ended the program's whole process group",
+         bool(grandchildren) and not any(A._alive(x["pid"]) for x in grandchildren), grandchildren)
+    rig.set_desk(paste="ok", fork=False)
     second = record(rig, "deadline-next", [7])
     second_state = wait_job_gone_or_failed(rig, second["job"])
     c.ok("a later job delivers normally without replaying the first paste",
@@ -442,9 +456,9 @@ def s_failure(rig, c):
     f1 = record(rig, "f1", [3], label="f1")
     st = wait_job_gone_or_failed(rig, f1["job"])
     c.ok("F1 fallback: job delivered from the second backend", st == "gone", st)
-    fails = wait_notify(rig, "Transcription attempt failed")
+    fails = wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0])
     c.ok("F1 the failed attempt is notified through the typed Notify, and the service accepted it",
-         any(n.get("decision") == "accepted" and "HTTP 500" in json.dumps(n) for n in fails), fails)
+         any(n.get("decision") == "accepted" and "rig: ServiceStatus 500" in json.dumps(n) for n in fails), fails)
     c.ok("F1 the second backend received the job audio", len([h for h in replies(rig) if h.get("route") == "gemini"]) == 1)
     c.ok("F1 desk receives the second backend's text", [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])])
     # F2: every configured backend fails -> exhausted, audio kept, retranscribe later
@@ -453,7 +467,7 @@ def s_failure(rig, c):
     f2 = record(rig, "f2", [7], label="f2")
     st = wait_job_gone_or_failed(rig, f2["job"])
     c.ok("F2 exhausted job is Failed and kept", st == "Failed", st)
-    ex = wait_notify(rig, "No transcription was returned")
+    ex = wait_notify(rig, R.RIG_WORDING["notices"]["Exhausted"][0][0])
     c.ok("F2 exhaustion is notified", len(ex) >= 1, ex)
     kept = opus_check(kept_audio(f2["job"]))
     c.ok("F2 audio remains kept and decodable after exhaustion", kept.get("exists") and kept.get("ids") == [7], kept.get("ids"))
@@ -465,12 +479,13 @@ def s_failure(rig, c):
     c.ok("F2 desk receives retranscribed text", [d["text"] for d in desk_received(rig, "paste")][-1:] == [expected_text([7])])
     # F3: the first walk was selected at Began, even for a file-only backend.
     # A later Retranscribe resolves the same names against the new configuration.
-    attempts_before = len(wait_notify(rig, "Transcription attempt failed"))
-    exhausted_before = len(wait_notify(rig, "No transcription was returned"))
+    attempts_before = len(wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0]))
+    exhausted_before = len(wait_notify(rig, R.RIG_WORDING["notices"]["Exhausted"][0][0]))
     rc, out, err = rig.listener("Toggle", label="f3-zero:start")
     z_id = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "utt-f3.wav", [12])
     assert A.await_capture(R.PA, timeout=10)
+    time.sleep(0.35)  # the new stream leaves preroll first, as in record(): else the tone is clipped
     A.play_cmd(R.PA, wav)
     rig.meta("Configure.RemoveBackend.fixture", label="f3-remove")
     rig.meta("Configure.RemoveBackend.gem", label="f3-remove")
@@ -485,8 +500,8 @@ def s_failure(rig, c):
     c.ok("F3 new walk with zero candidates ends Failed", st == "Failed", st)
     c.ok("F3 no HTTP request was made by the zero-candidate walk",
          len(arrivals(rig)) == requests_before, (requests_before, len(arrivals(rig))))
-    attempts_after = len(wait_notify(rig, "Transcription attempt failed"))
-    exhausted_after = len(wait_notify(rig, "No transcription was returned"))
+    attempts_after = len(wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0]))
+    exhausted_after = len(wait_notify(rig, R.RIG_WORDING["notices"]["Exhausted"][0][0]))
     c.ok("F3 zero candidates notifies exhaustion and no attempt", exhausted_after == exhausted_before + 1 and attempts_after == attempts_before,
          {"attempts": [attempts_before, attempts_after], "exhausted": [exhausted_before, exhausted_after]})
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «Transcribe all words exactly as heard.» 20 }" % R.OPENAI_PORT)
@@ -498,7 +513,7 @@ def s_failure(rig, c):
     n4 = record(rig, "f4", [3], label="f4-address")
     st = wait_job_gone_or_failed(rig, n4["job"])
     c.ok("F4 a non-loopback http address is refused and the job fails", st == "Failed", st)
-    address = [n for n in rig.notify_log() if "HTTPS or a loopback" in json.dumps(n)]
+    address = [n for n in rig.notify_log() if "rig: AddressRefused" in json.dumps(n)]
     c.ok("F4 the refusal is notified", len(address) >= 1, address)
     # F5: malformed response
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 20 }" % R.OPENAI_PORT)
@@ -506,7 +521,7 @@ def s_failure(rig, c):
     m5 = record(rig, "f5", [5], label="f5-malformed")
     st = wait_job_gone_or_failed(rig, m5["job"])
     c.ok("F5 a malformed response fails the attempt and exhausts", st == "Failed", st)
-    c.ok("F5 the malformed response is notified", len(wait_notify(rig, "did not return a whole text")) >= 1)
+    c.ok("F5 the malformed response is notified", len(wait_notify(rig, "rig: ResponseMalformed")) >= 1)
     # F6: a missing credential: the secret program is asked for an unknown entry
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model no-such-entry en «x» 20 }" % R.OPENAI_PORT)
     rig.set_http_plan()
@@ -514,7 +529,7 @@ def s_failure(rig, c):
     m6 = record(rig, "f6", [9], label="f6-key")
     st = wait_job_gone_or_failed(rig, m6["job"])
     c.ok("F6 a credential the program cannot supply fails the job before any request", st == "Failed" and len(rig.http_log()) == before, (st, len(rig.http_log()) - before))
-    c.ok("F6 the credential failure is notified", len(wait_notify(rig, "did not supply a key")) >= 1)
+    c.ok("F6 the credential failure is notified", len(wait_notify(rig, "rig: KeyUnsupplied")) >= 1)
 
 
 def assert_paste_ended(rig, c, what):
@@ -678,20 +693,30 @@ def s_restart_hearing(rig, c):
     c.ok("the stale attempt's reply was received by the service path (its own reply is logged)", len(replies(rig)) >= 2, len(replies(rig)))
 
 
+def called(rig, c, name, datom, ask=None, **kw):
+    """One client call whose exit status is judged: `ask` is the client method (listener by default).
+    Returns (rc, out, err)."""
+    rc, out, err = (ask or rig.listener)(datom, **kw)
+    c.ok("%s: the call exits 0" % name, rc == 0, {"rc": rc, "out": out[:200], "err": err[-200:]})
+    return rc, out, err
+
+
 def s_recovery_waits_for_translator(rig, c):
     """Listener 1.2.3: the Nexus holds its recovery emissions until the Translator's public socket
     listens. A job in hearing when the Nexus dies is recovered on Open; the pair is started with the
     Translator late (a wrapper sleeps, then execs it), so a Nexus that did not wait would send its
-    emission to a Translator not yet bound: Unobserved::Unsubmitted, shown as "The translator could
-    not be reached." in a BackendFailed or Exhausted notification, the job Failed after every backend,
-    the text never delivered."""
+    emission to a Translator not yet bound: Unobserved::Unsubmitted, shown by the rig's Unsubmitted
+    phrase in a BackendFailed or Exhausted notification, the job Failed after every backend, the text
+    never delivered. The evidence is the recovery's own outcome: the recovered job's paste, delivered
+    once. The stored tries are not read: Jobs and History do not show them."""
     stack(rig)
     rig.set_http_plan(openai=[{"do": "delay", "ms": 8000, "then": {"do": "ok"}}])
     a = record(rig, "rw", [3], label="rw")
     until = time.time() + 15
     while len(arrivals(rig, "openai")) < 1 and time.time() < until:
         time.sleep(0.1)
-    m, out = jobs_map(rig)
+    rc, out, err = called(rig, c, "before the kill, Jobs", "Jobs", label="rw-jobs-before")
+    m = {jid: state for jid, state in JOB_RE.findall(out)}
     c.ok("job is in flight (Transcribing) before the kill", m.get(a["job"]) == "Transcribing", out[:200])
     rig.kill_nexus(signal.SIGKILL)
     began = time.time()
@@ -705,13 +730,106 @@ def s_recovery_waits_for_translator(rig, c):
     c.ok("its text is delivered exactly once: one paste receipt carrying the utterance",
          [d["text"] for d in pastes] == [expected_text([3])], [d["text"] for d in pastes])
     c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0, len(desk_received(rig, "copy")))
-    unreachable = [n for n in rig.notify_log() if "could not be reached" in json.dumps(n)]
+    unreachable = [n for n in rig.notify_log() if R.RIG_WORDING["unobserved"]["Unsubmitted"][0] in json.dumps(n)]
     c.ok("no notification says the Translator could not be reached", not unreachable, unreachable)
-    rc, jobs_out, err = rig.listener("Jobs", label="rw-jobs")
-    rc, history_out, err = rig.listener("History", label="rw-history")
-    c.ok("the job's tries hold no Unsubmitted failure (Jobs and History)",
-         "Unsubmitted" not in jobs_out and "Unsubmitted" not in history_out,
-         {"jobs": jobs_out[:400], "history": history_out[:600]})
+    rc, out, err = called(rig, c, "after the recovery, Jobs", "Jobs", label="rw-jobs-after")
+    c.ok("nothing is pending after the recovered job's delivery", out == "JobsListed.[]", out)
+    # The recovery's own second attempt is the one that reached the service: the re-hear arrived after the
+    # Translator had bound, never before the pair's start plus its delay.
+    arr = arrivals(rig, "openai")
+    c.ok("the re-hear reached the service only after the delayed Translator was up",
+         len(arr) == 2 and arr[1]["time"] >= began + R.TRANSLATOR_DELAY_SECONDS, {"began": began, "arrivals": arr})
+
+
+def s_recovery_delivers_waiting_job_behind_translator_delay(rig, c):
+    """Stopping the pair while it waits for a delayed Translator: the job B that waits behind the job A
+    in hearing is delivered after the next start, not skipped as Kept.
+
+    A is in hearing (a slow backend) when the Nexus is killed, and B, recorded after A, is heard and waits
+    behind it (AsRecorded). The pair is started again with the Translator very late, and stopped (TERM)
+    while the Nexus still waits for the Translator's sockets; it is started once more, on time. Each job's
+    text is delivered once, A before B, and no job was settled Kept."""
+    stack(rig)
+    rig.set_http_plan(openai=[{"do": "delay", "ms": 25000, "then": {"do": "ok"}}])
+    a = record(rig, "wa", [3], label="wait-a")
+    until = time.time() + 15
+    while len(arrivals(rig, "openai")) < 1 and time.time() < until:
+        time.sleep(0.1)
+    b = record(rig, "wb", [7], label="wait-b")
+    rc, out, err = called(rig, c, "before the kill, Jobs", "Jobs", label="wait-jobs-before")
+    m = {jid: state for jid, state in JOB_RE.findall(out)}
+    c.ok("A is in hearing and B has been recorded behind it", m.get(a["job"]) == "Transcribing"
+         and m.get(b["job"]) in ("Transcribing", "Waiting"), out[:300])
+    rig.kill_nexus(signal.SIGKILL)
+    left = rig.socket_identities()
+    # The Translator takes far longer to bind than the rig's usual delay: the pair is stopped before it does.
+    rig.start_pair("Open", 64, translator_delay=R.TRANSLATOR_DELAY_SECONDS * 5, wait=False)
+    time.sleep(R.TRANSLATOR_DELAY_SECONDS)
+    bound = rig.socket_identities()
+    translator_sockets = ("listener-translator.sock", "listener-meta-translator.sock")
+    c.ok("the pair is still waiting for its Translator: the launcher runs, the Translator's sockets are the old ones",
+         rig.pair.poll() is None and all(bound.get(n) == left.get(n) for n in translator_sockets),
+         {"launcher": rig.pair.poll(), "left": left, "bound": bound})
+    rig.stop_pair(signal.SIGTERM)
+    c.ok("no paste was delivered while the pair waited", len(desk_received(rig, "paste")) == 0,
+         [d["text"] for d in desk_received(rig, "paste")])
+    rig.start_pair("Open", 64)
+    for name, job in (("A", a), ("B", b)):
+        c.ok("%s leaves Jobs delivered, not Failed" % name,
+             wait_job_gone_or_failed(rig, job["job"], timeout=60) == "gone")
+    time.sleep(1.5)  # a second delivery would show by now
+    texts = [d["text"] for d in desk_received(rig, "paste")]
+    c.ok("A's and B's text are each delivered once, in recording order, after the second start",
+         texts == [expected_text([3]), expected_text([7])], texts)
+    c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0)
+    rc, out, err = called(rig, c, "after, Jobs", "Jobs", label="wait-jobs-after")
+    c.ok("nothing is pending", out == "JobsListed.[]", out)
+    rc, out, err = called(rig, c, "History", "History", label="wait-history")
+    c.ok("both texts are in History", "utterance 3" in out and "utterance 7" in out, out[:300])
+
+
+def s_recovery_claims_wait_for_bind(rig, c):
+    """Listener 1.3.2: nothing is claimed before the Translator is bound. A job B that waits behind a
+    claimed paste A is not claimed by the next start's recovery while the Translator is still unbound:
+    the pair is stopped during that wait, and B is delivered, once, after the start that follows.
+
+    A's paste is in flight (gated) when the Nexus is killed, and B, heard after A, waits behind it. The
+    pair is started with the Translator very late and stopped (TERM) while the Nexus still waits for the
+    Translator's sockets. Listener 1.3.1 recovered first: it settled A's claim as Kept and claimed B at
+    once, so the pair stopped in the wait left B claimed and the next start settled B Kept, never
+    delivered. The evidence is the pastes the desk received: B's text exactly once, A's not replayed."""
+    stack(rig, config=R.config_datom(desktop_deadline=120))
+    rig.set_desk(paste="gate", copy="ok")
+    a = record(rig, "cw-a", [3], label="claim-a")
+    wait_desk(rig, "paste", 1)
+    b = record(rig, "cw-b", [7], label="claim-b")
+    time.sleep(2)
+    m, out = jobs_map(rig)
+    c.ok("B waits behind A's outstanding claim", m.get(b["job"]) == "Waiting", out[:300])
+    rig.kill_nexus(signal.SIGKILL)  # mid-paste of A; B waits
+    rig.set_desk(paste="ok")
+    left = rig.socket_identities()
+    rig.start_pair("Open", 64, translator_delay=R.TRANSLATOR_DELAY_SECONDS * 5, wait=False)
+    time.sleep(R.TRANSLATOR_DELAY_SECONDS)
+    bound = rig.socket_identities()
+    translator_sockets = ("listener-translator.sock", "listener-meta-translator.sock")
+    c.ok("the pair is still waiting for its Translator: the launcher runs, the Translator's sockets are the old ones",
+         rig.pair.poll() is None and all(bound.get(n) == left.get(n) for n in translator_sockets),
+         {"launcher": rig.pair.poll(), "left": left, "bound": bound})
+    c.ok("nothing is delivered while the pair waits for its Translator",
+         [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])],
+         [d["text"] for d in desk_received(rig, "paste")])
+    rig.stop_pair(signal.SIGTERM)
+    rig.start_pair("Open", 64)
+    st = wait_job_gone_or_failed(rig, b["job"], timeout=60)
+    c.ok("B leaves Jobs after the start that follows", st == "gone", st)
+    time.sleep(1.5)  # a second delivery would show by now
+    texts = [d["text"] for d in desk_received(rig, "paste")]
+    c.ok("B's text is delivered once, not settled Kept, and A's paste is not replayed",
+         texts == [expected_text([3]), expected_text([7])], texts)
+    c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0, len(desk_received(rig, "copy")))
+    rc, out, err = called(rig, c, "after, Jobs", "Jobs", label="claim-jobs-after")
+    c.ok("nothing is pending", out == "JobsListed.[]", out)
 
 
 def s_partial_capture(rig, c):
@@ -1033,11 +1151,11 @@ def s_failure_limits(rig, c):
     # unanswered emission, rather than a timeout returned by the translator.
     # Do not accept an arbitrary failure or a failure to reach the fixture.
     late = arrivals(rig, "openai")
-    notices = wait_notify(rig, "Transcription attempt failed")
+    notices = wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0])
     c.ok("deadline failure is notified before the delayed service can answer",
          len(late) == len(notices) == 1 and late[0].get("planned") == "delay" and
-         notices[0].get("body") in ("fixture: The transcription deadline was reached.",
-                                     "fixture: The translator gave no outcome.") and
+         notices[0].get("body") in ("rig: backend fixture failed: rig: DeadlineReached",
+                                     "rig: backend fixture failed: rig: Unanswered") and
          0 <= notices[0]["time"] - late[0]["time"] < late[0]["planned_ms"] / 1000,
          {"arrived": late, "notified": notices})
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 20 }" % R.OPENAI_PORT)
@@ -1045,7 +1163,7 @@ def s_failure_limits(rig, c):
     rd = record(rig, "lim-redirect", [5], label="redirect")
     st = wait_job_gone_or_failed(rig, rd["job"])
     c.ok("a redirect is not followed: the job fails with the 302 status", st == "Failed", st)
-    c.ok("the redirect is notified as HTTP 302", len(wait_notify(rig, "HTTP 302")) >= 1)
+    c.ok("the redirect is notified as HTTP 302", len(wait_notify(rig, "rig: ServiceStatus 302")) >= 1)
     targets = [a for a in arrivals(rig) if a.get("path") not in (None, "/v1/audio/transcriptions")]
     c.ok("no request reached the redirect target", len(targets) == 0, targets)
 
@@ -1058,8 +1176,8 @@ def s_delivery_modes(rig, c):
     st = wait_job_gone_or_failed(rig, a["job"])
     c.ok("a paste program that fails falls back to the copy program", st == "gone" and [d["text"] for d in desk_received(rig, "copy")] == [expected_text([3])],
          {"copy": [d.get("text") for d in desk_received(rig, "copy")], "state": st})
-    c.ok("the paste failure is notified with the program's status", len(wait_notify(rig, "ended with exit status: 3")) >= 1 or len(wait_notify(rig, "Paste outcome")) >= 1,
-         [n for n in rig.notify_log() if "Paste" in json.dumps(n)])
+    c.ok("the paste failure is notified with the program's status", len(wait_notify(rig, "rig: ProgramEnded ")) >= 1 and len(wait_notify(rig, "rig: PasteFailed")) >= 1,
+         [n for n in rig.notify_log() if "rig: PasteFailed" in json.dumps(n)])
     rig.set_desk(paste="ok", copy="ok")
     rig.meta("Configure.Delivery.Copied")
     b = record(rig, "dm-copied", [7], label="copied")
@@ -1545,20 +1663,32 @@ def s_nonblocking_next_recording(rig, c):
 
 
 def s_cancel_disconnects_live(rig, c):
-    """Cancel erases its raw stream and closes the in-flight Listen connection."""
+    """Cancel erases its raw stream, closes the in-flight Listen connection, and stops the audio: no audio
+    event reaches the realtime service after the Cancel reply."""
     stack(rig, config=R.config_datom(live=True, stall=20))
     rig.set_realtime_plan("withhold", ["never"])
     rc, out, err=rig.listener("Toggle", label="cancel-live:start")
     c.ok("live capture starts", out.startswith("Toggled.Began."), (out,err))
     if not out.startswith("Toggled.Began."): return
-    jid=out.rsplit(".",1)[1]; wav=make_wav(rig,"cancel-live.wav",[7]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True)
-    wait_realtime(rig,"connected",1,10); time.sleep(1)
+    jid=out.rsplit(".",1)[1]
+    # Voiced audio for longer than the wait below, so that it is still being recorded when Cancel is sent.
+    wav=make_wav(rig,"cancel-live.wav",[7,3,12,5,9,2]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True)
+    wait_realtime(rig,"connected",1,10)
+    # The recorder hands the service its audio in bursts, the first some seconds after the connection:
+    # wait for it, while the long utterance is still playing.
+    audio_before=wait_realtime(rig,"audio",1,10)
+    c.ok("audio is reaching the realtime service before Cancel", len(audio_before) > 0, len(audio_before))
     rc,out,err=rig.listener("Cancel",label="cancel-live")
+    replied=time.time()
     c.ok("Cancel answers for the active job", out == "Cancelled."+jid, (out,err))
     live=os.path.join(R.AUDIO,"live",jid+".pcm"); marker=os.path.join(R.AUDIO,"live",jid+".end")
     c.ok("Cancel erases live artifacts", wait_gone(live,5) and not os.path.exists(marker), {"pcm":os.path.exists(live),"end":os.path.exists(marker)})
     disconnected=wait_realtime(rig,"disconnected",1,5)+wait_realtime(rig,"closed",1,1)
     c.ok("Cancel drops the live service session", bool(disconnected), disconnected)
+    time.sleep(2)  # whatever was still on its way to the service would have arrived by now
+    late=[x for x in rig.realtime_log() if x.get("event")=="audio" and x["at"] > replied + 0.3]
+    c.ok("no audio event reached the realtime service after the Cancel reply (0.3 s of delivery allowed)",
+         not late, {"replied": replied, "late": late[:5], "count": len(late)})
 
 
 def s_streaming_crash_recovery(rig, c):
@@ -1576,6 +1706,262 @@ def s_streaming_crash_recovery(rig, c):
     c.ok("recovery feeds the streaming provider from kept audio", state=="gone" and len(audio)>before,
          {"state":state,"audio_before":before,"audio_after":len(audio)})
     c.ok("recovered streaming job delivers once", [x.get("text") for x in desk_received(rig,"paste")]==["recovered streaming audio"], desk_received(rig,"paste"))
+
+# ---------------------------------------------------------------- the audio server is lost
+
+LOSS_SECONDS = 5  # a few seconds: how long a job may stay Recording after the audio server dies
+
+
+def s_audio_source_lost(rig, c):
+    """The private audio server dies in the middle of a capture. The job leaves Recording on its own, no
+    Cancel needed; the Nexus notifies that the recording was interrupted, in the rig's microphone-lost
+    words; the audio recorded before the loss is transcribed and delivered once (the fixture transcribes
+    what it receives); and once the private graph is started again the next Toggle begins a new job."""
+    stack(rig)
+    rc, out, err = rig.listener("Toggle", label="loss:start")
+    if not c.ok("the recording begins", rc == 0 and out.startswith("Toggled.Began."), (rc, out, err)):
+        return
+    jid = out.rsplit(".", 1)[1]
+    c.ok("the capture connected to the private source", A.await_capture(R.PA, timeout=10))
+    time.sleep(0.35)
+    wav = make_wav(rig, "utt-loss.wav", [3])
+    player = A.play_cmd(R.PA, wav, background=True, loops=1)
+    try:
+        player.wait(timeout=max(10.0, 3.0 * wav_seconds(wav)))
+    except subprocess.TimeoutExpired:
+        player.kill()
+        player.wait()
+    time.sleep(1.0)  # the utterance is in the file before the server goes
+    t_lost = time.time()
+    killed = A.kill_server(R.PA)
+    c.ok("the private graph's pipewire-pulse and pipewire were killed mid-capture", len(killed) >= 2, killed)
+    # The job leaves Recording by itself: Jobs is the judge, polled; no Cancel and no second Toggle is sent.
+    state, left_after, calls = "Recording", None, []
+    while time.time() < t_lost + 3 * LOSS_SECONDS:
+        rc, out, err = rig.listener("Jobs", label="loss:jobs")
+        calls.append(rc)
+        state = {j: st for j, st in JOB_RE.findall(out)}.get(jid, "gone")
+        if state != "Recording":
+            left_after = round(time.time() - t_lost, 2)
+            break
+        time.sleep(0.25)
+    c.ok("every Jobs call exits 0", calls and all(rc == 0 for rc in calls), calls)
+    c.ok("the job leaves Recording on its own within %d seconds" % LOSS_SECONDS,
+         left_after is not None and left_after <= LOSS_SECONDS, {"state": state, "seconds": left_after})
+    c.note("seconds from the loss to the job leaving Recording", left_after)
+    c.ok("it did not fail or cancel: it goes on to be heard", state in ("Transcribing", "Waiting", "gone"), state)
+    words = R.RIG_WORDING
+    interrupted = wait_notify(rig, words["notices"]["Interrupted"][0][0])
+    expected_body = R.phrase_said(words["notices"]["Interrupted"][1], job=jid,
+                                  failure=R.phrase_said(words["interruptions"]["MicrophoneLost"]))
+    mine = [n for n in interrupted if n.get("body") == expected_body]
+    c.ok("one recording-interrupted notification, with the rig's microphone-lost phrase, names the job",
+         len(mine) == 1 and mine[0].get("decision") == "accepted"
+         and mine[0].get("summary") == R.phrase_said(words["notices"]["Interrupted"][0]),
+         {"expected": expected_body, "got": [(n.get("summary"), n.get("body")) for n in interrupted]})
+    st = wait_job_gone_or_failed(rig, jid, timeout=40)
+    c.ok("the audio recorded before the loss is transcribed and delivered", st == "gone", st)
+    kept = opus_check(kept_audio(jid))
+    c.ok("the kept audio is a decodable Ogg Opus file and holds the utterance played before the loss",
+         kept.get("exists") and kept.get("opusinfo_rc") == 0 and kept.get("ids") == [3], kept)
+    heard = [h for h in replies(rig) if h.get("route") == "openai"]
+    c.ok("one transcription request, carrying the kept file, heard the utterance",
+         len(heard) == 1 and heard[0].get("heard_ids") == [3] and heard[0].get("file_sha256") == kept.get("sha256"),
+         heard)
+    time.sleep(1.0)
+    texts = [d["text"] for d in desk_received(rig, "paste")]
+    c.ok("its text is delivered exactly once", texts == [expected_text([3])], texts)
+    rc, out, err = rig.listener("Cancel", label="loss:cancel-after")
+    c.ok("nothing is recording any more: Cancel is refused NothingRecording", rc == 0 and out == "Refused.NothingRecording",
+         (rc, out, err))
+    # The graph is started again: nothing in the Nexus is waiting for the lost server.
+    rig.start_pulse()
+    r = record(rig, "after-loss", [7], label="after-loss")
+    c.ok("the next Toggle begins a new job, and the second ends it",
+         "error" not in r and r["job"] != jid and r["end"] == "Toggled.Ended." + r["job"], r)
+    if "error" in r:
+        return
+    st = wait_job_gone_or_failed(rig, r["job"], timeout=40)
+    c.ok("the new job records, is heard and delivered", st == "gone", st)
+    kept2 = opus_check(kept_audio(r["job"]))
+    c.ok("its kept audio holds the utterance played after the graph came back", kept2.get("ids") == [7], kept2)
+    texts = [d["text"] for d in desk_received(rig, "paste")]
+    c.ok("each job was delivered once, the earlier one first", texts == [expected_text([3]), expected_text([7])], texts)
+
+
+# ---------------------------------------------------------------- the words are data
+
+def normalized(text):
+    """A datom the client printed over several lines, read as words."""
+    return " ".join(text.split())
+
+
+def set_wording(rig, c, name, wording):
+    """Configure.Wording with a wording of the rig's; returns the reply, its exit status judged."""
+    rc, out, err = rig.meta("Configure.Wording." + R.wording_datom(wording), label=name)
+    c.ok("%s: the call exits 0" % name, rc == 0, {"rc": rc, "err": err[-200:]})
+    return out
+
+
+def said_texts(wording):
+    """Every fixed text of a wording, whole, as the datom spells it."""
+    texts = [wording["application"]]
+    for summary, body in wording["notices"].values():
+        texts += [p for p in summary + body if not isinstance(p, R.Slot)]
+    for section in ("failures", "unobserved", "interruptions"):
+        for phrase in wording[section].values():
+            texts += [p for p in phrase if not isinstance(p, R.Slot)]
+    return texts
+
+
+def s_wording_set_round_trip(rig, c):
+    """Configure.Wording sets the whole wording and Configuration reads it back: as it was set, only
+    that, and again after the Nexus restarts."""
+    stack(rig)
+    rc, before, err = rig.meta("Configuration", label="wording-before")
+    c.ok("Configuration (before): the call exits 0", rc == 0, (rc, err[-200:]))
+    first = normalized(before)
+    c.ok("Create brought the rig's own words in", all(text in first for text in said_texts(R.RIG_WORDING)),
+         [t for t in said_texts(R.RIG_WORDING) if t not in first][:5])
+    changed = R.reworded(R.make_wording("rig2:", application="rig2: Listener"),
+                         failures={"ServiceStatus": ["rig2: status ", R.STATUS, " from the service"]})
+    reply = set_wording(rig, c, "wording-set", changed)
+    c.ok("the Set is answered Configured.Wording with the wording", reply.startswith("Configured.Wording."), reply[:200])
+    echo = normalized(reply[len("Configured.Wording."):])
+    rc, after, err = rig.meta("Configuration", label="wording-after")
+    c.ok("Configuration (after): the call exits 0", rc == 0, (rc, err[-200:]))
+    read = normalized(after)
+    c.ok("Configuration reads back the wording as it was set, whole", echo and echo in read, {"echo": echo[:300]})
+    c.ok("every phrase of the new wording is in the Configuration and every old one is gone",
+         all(text in read for text in said_texts(changed)) and "rig: " not in read,
+         [t for t in said_texts(changed) if t not in read][:5])
+    c.ok("the other settings were not touched", "Forever Forever" in read and "Named.fixture.monitor" in read, read[:200])
+    restart_nexus(rig)
+    rc, again, err = rig.meta("Configuration", label="wording-after-restart")
+    c.ok("Configuration (after a restart): the call exits 0", rc == 0, (rc, err[-200:]))
+    c.ok("the stored wording survives the Nexus's restart unchanged", normalized(again) == read, normalized(again)[:300])
+
+
+def s_wording_applies_to_next_notification(rig, c):
+    """Words changed while the Nexus runs are the words of the next notification, and no earlier one is
+    said again."""
+    stack(rig)
+    words = R.RIG_WORDING
+    rig.set_http_plan(openai=[{"do": "status", "code": 500}])
+    a = record(rig, "wn-a", [3], label="words-a")
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("the first job is exhausted", st == "Failed", st)
+    failed = wait_notify(rig, "rig: BackendFailed")
+    c.ok("its failed attempt is said in the rig's words, application name included",
+         len(failed) == 1 and failed[0].get("body") == "rig: backend fixture failed: rig: ServiceStatus 500"
+         and failed[0].get("app_name") == words["application"], failed)
+    exhausted = wait_notify(rig, "rig: Exhausted")
+    c.ok("its exhaustion is said in the rig's words",
+         len(exhausted) == 1 and exhausted[0].get("body") == R.phrase_said(words["notices"]["Exhausted"][1], job=a["job"]),
+         exhausted)
+    changed = R.make_wording("rig2:", application="rig2: Listener")
+    t_change = time.time()
+    reply = set_wording(rig, c, "words-change", changed)
+    c.ok("the new words were accepted while the Nexus runs", reply.startswith("Configured.Wording."), reply[:200])
+    rig.set_http_plan(openai=[{"do": "status", "code": 500}])
+    b = record(rig, "wn-b", [7], label="words-b")
+    st = wait_job_gone_or_failed(rig, b["job"])
+    c.ok("the second job is exhausted", st == "Failed", st)
+    failed2 = wait_notify(rig, "rig2: BackendFailed")
+    c.ok("its failed attempt is said in the new words, application name included",
+         len(failed2) == 1 and failed2[0].get("body") == "rig2: backend fixture failed: rig2: ServiceStatus 500"
+         and failed2[0].get("app_name") == changed["application"], failed2)
+    exhausted2 = wait_notify(rig, "rig2: Exhausted")
+    c.ok("its exhaustion is said in the new words",
+         len(exhausted2) == 1
+         and exhausted2[0].get("body") == R.phrase_said(changed["notices"]["Exhausted"][1], job=b["job"]), exhausted2)
+    later = [n for n in rig.notify_log() if n.get("event") == "notify" and n.get("time", 0) > t_change]
+    c.ok("every notification after the change is in the new words, and the first job's stay as they were said",
+         len(later) >= 2 and all("rig2:" in json.dumps(n) and "rig:" not in json.dumps(n) for n in later)
+         and len(wait_notify(rig, "rig: BackendFailed")) == 1 and len(wait_notify(rig, "rig: Exhausted")) == 1,
+         [(n.get("summary"), n.get("body")) for n in rig.notify_log() if n.get("event") == "notify"])
+
+
+def s_wording_renders_typed_failures(rig, c):
+    """A backend's failure is a typed value, and a notification renders it with the configured phrase of
+    its arm, its slots filled: a status, a detail from the world, and a failure that has no slot."""
+    mine = R.reworded(R.RIG_WORDING, failures={"ServiceStatus": ["rig: the service said ", R.STATUS, " today"]})
+    stack(rig, config=R.config_datom(wording=mine))
+    rig.set_http_plan(openai=[{"do": "status", "code": 503}])
+    a = record(rig, "tf-status", [3], label="typed-status")
+    wait_job_gone_or_failed(rig, a["job"])
+    failed = wait_notify(rig, "rig: BackendFailed")
+    c.ok("a service status is rendered by the configured phrase, its status slot filled",
+         [n.get("body") for n in failed] == ["rig: backend fixture failed: rig: the service said 503 today"],
+         [n.get("body") for n in failed])
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://example.com:80 fixture-model fixture-key en «x» 20 }",
+             label="typed-address")
+    b = record(rig, "tf-address", [7], label="typed-address-job")
+    wait_job_gone_or_failed(rig, b["job"])
+    refused = [n.get("body") for n in wait_notify(rig, "rig: BackendFailed", count=2)]
+    c.ok("a failure without a slot is rendered as its phrase alone",
+         "rig: backend fixture failed: rig: AddressRefused" in refused, refused)
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 20 }"
+             % R.OPENAI_PORT, label="typed-address-restore")
+    rig.set_desk(paste="fail", copy="ok")
+    d = record(rig, "tf-detail", [9], label="typed-detail")
+    wait_job_gone_or_failed(rig, d["job"])
+    pasted = [n for n in wait_notify(rig, "rig: PasteFailed") if d["job"] in n.get("body", "")]
+    prefix = "rig: job %s paste: rig: ProgramEnded " % d["job"]
+    c.ok("a program's failure carries its detail from the world into the configured phrase, whole",
+         len(pasted) == 1 and pasted[0]["body"].startswith(prefix) and "3" in pasted[0]["body"][len(prefix):],
+         [n.get("body") for n in pasted])
+    c.ok("the paste failure fell back to the copy program, which delivered once",
+         [x["text"] for x in desk_received(rig, "copy")] == [expected_text([9])], desk_received(rig, "copy"))
+
+
+def s_wording_refuses_unfillable_slots(rig, c):
+    """A phrase that holds a slot its context cannot fill is refused as InvalidValue and the wording is
+    unchanged; a wording of fillable phrases is accepted."""
+    stack(rig)
+    words = R.RIG_WORDING
+    exhausted_summary, exhausted_body = words["notices"]["Exhausted"]
+    text_copied_summary, text_copied_body = words["notices"]["TextCopied"]
+    unfillable = [
+        ("a job in a status phrase", R.reworded(words, failures={"ServiceStatus": ["rig: x ", R.JOB]})),
+        ("a detail in a job's notification",
+         R.reworded(words, notices={"Exhausted": (exhausted_summary + [" ", R.DETAIL], exhausted_body)})),
+        ("a job in what was not observed", R.reworded(words, unobserved={"Unanswered": ["rig: x ", R.JOB]})),
+        ("a failure in an interruption's cause", R.reworded(words, interruptions={"Gap": ["rig: x ", R.FAILURE]})),
+        ("a status in a detail phrase", R.reworded(words, failures={"Described": ["rig: x ", R.STATUS]})),
+        ("a failure in a copy notice",
+         R.reworded(words, notices={"TextCopied": (text_copied_summary, text_copied_body + [R.FAILURE])})),
+    ]
+    rc, before, err = rig.meta("Configuration", label="refuse-before")
+    c.ok("Configuration (before): the call exits 0", rc == 0, (rc, err[-200:]))
+    for what, wording in unfillable:
+        rc, out, err = rig.meta("Configure.Wording." + R.wording_datom(wording), label="refuse-" + what)
+        c.ok("%s is refused InvalidValue" % what, rc == 0 and out == "Refused.InvalidValue", (rc, out, err[-200:]))
+    rc, after, err = rig.meta("Configuration", label="refuse-after")
+    c.ok("every refusal left the Configuration, and so the wording, as it was", rc == 0 and after == before,
+         normalized(after)[:300])
+    fillable = R.reworded(words, failures={"ServiceStatus": ["rig: x ", R.STATUS], "Network": ["rig: y ", R.DETAIL]},
+                          notices={"Exhausted": (exhausted_summary, exhausted_body + [" and ", R.JOB])})
+    rc, out, err = rig.meta("Configure.Wording." + R.wording_datom(fillable), label="refuse-control")
+    c.ok("a wording whose slots all fit is accepted", rc == 0 and out.startswith("Configured.Wording."), (rc, out, err[-200:]))
+
+
+def s_create_refuses_unfillable_wording(rig, c):
+    """A Create that brings in a phrase with a slot its context cannot fill is refused: the pair ends
+    before its sockets are bound and no store is made."""
+    rig.prepare()
+    rig.start_dbus()
+    bad = R.reworded(R.RIG_WORDING, failures={"ServiceStatus": ["rig: x ", R.JOB]})
+    refused = None
+    try:
+        rig.start_pair("Create", 64, R.config_datom(wording=bad))
+    except RuntimeError as error:
+        refused = str(error)
+    c.ok("the pair ended before binding its sockets", refused is not None and "ended" in refused, refused)
+    c.note("the startup refusal, as the launcher's log shows it", rig.log_tail("pair-%d" % rig.pair_starts, 400))
+    made = [name for _dir, _dirs, names in os.walk(R.STATE) for name in names if name.endswith((".matrix", ".memory"))]
+    c.ok("no store was made", not made, made)
+
 
 SCENARIOS = {
     "desktop_deadline": s_desktop_deadline,
@@ -1606,7 +1992,15 @@ SCENARIOS = {
     "uncertain_paste_translator": lambda r, c: s_restart_paste(r, c, "translator"),
     "uncertain_paste_nexus": lambda r, c: s_restart_paste(r, c, "nexus"),
     "restart_hearing": lambda r, c: s_restart_hearing(r, c),
+    "audio_source_lost": lambda r, c: s_audio_source_lost(r, c),
+    "wording_set_round_trip": lambda r, c: s_wording_set_round_trip(r, c),
+    "wording_applies_to_next_notification": lambda r, c: s_wording_applies_to_next_notification(r, c),
+    "wording_renders_typed_failures": lambda r, c: s_wording_renders_typed_failures(r, c),
+    "wording_refuses_unfillable_slots": lambda r, c: s_wording_refuses_unfillable_slots(r, c),
+    "create_refuses_unfillable_wording": lambda r, c: s_create_refuses_unfillable_wording(r, c),
     "recovery_waits_for_translator": lambda r, c: s_recovery_waits_for_translator(r, c),
+    "recovery_stopped_while_waiting": lambda r, c: s_recovery_delivers_waiting_job_behind_translator_delay(r, c),
+    "recovery_claims_wait_for_bind": lambda r, c: s_recovery_claims_wait_for_bind(r, c),
     "partial_capture": lambda r, c: s_partial_capture(r, c),
     "cancel_capture_failure": lambda r, c: s_cancel_and_capture_failure(r, c),
     "retention_audio": lambda r, c: s_retention(r, c, "audio"),

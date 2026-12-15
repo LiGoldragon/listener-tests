@@ -9,6 +9,10 @@ records what it received, and then behaves as CONTROL says for its kind:
   gate  record the receipt, then block until the harness opens the FIFO
         GATE_<kind> (a writer releases it); then exit 0
 
+When CONTROL also holds "fork": true, a gated program first starts a grandchild: a process of its own
+program group that sleeps (at most GRANDCHILD_SECONDS) and is recorded as a "grandchild" event with
+its pid. It stays in the program's process group, so whatever ends the whole group ends it too.
+
 Every receipt is one JSON line in SINK_LOG: kind, sequence, pid, time, text,
 the planned outcome and the exit status. A record is the sink's own account;
 the harness reads it alongside the Translator's observed outcome.
@@ -17,8 +21,11 @@ the harness reads it alongside the Translator's observed outcome.
 """
 import json
 import os
+import subprocess
 import sys
 import time
+
+GRANDCHILD_SECONDS = 60
 
 KIND = sys.argv[1]
 STATE = sys.argv[2]
@@ -32,6 +39,13 @@ def control_for(kind):
         return json.load(open(CONTROL)).get(kind, "ok")
     except FileNotFoundError:
         return "ok"
+
+
+def forks():
+    try:
+        return bool(json.load(open(CONTROL)).get("fork", False))
+    except FileNotFoundError:
+        return False
 
 
 def append(entry):
@@ -51,6 +65,12 @@ def main():
         append({"event": "exit", "kind": KIND, "seq": seq, "pid": os.getpid(), "status": 3})
         sys.exit(3)
     if planned == "gate":
+        if forks():
+            grandchild = subprocess.Popen(
+                [sys.executable, "-I", "-c", "import time; time.sleep(%d)" % GRANDCHILD_SECONDS],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            append({"event": "grandchild", "kind": KIND, "seq": seq, "pid": grandchild.pid,
+                    "parent": os.getpid(), "group": os.getpgrp()})
         # Block until the harness opens the gate for writing.
         with open(GATE, "r") as gate:
             gate.read(1)

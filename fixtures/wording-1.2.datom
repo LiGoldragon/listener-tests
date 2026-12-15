@@ -1,0 +1,57 @@
+{
+  «Listener»
+  {
+    { [ Said.«Transcription attempt failed» ] [ BackendSlot Said.«: » FailureSlot ] }
+    { [ Said.«No transcription was returned» ] [ Said.«The audio for job » JobSlot Said.« remains available under its retention policy.» ] }
+    { [ Said.«Text copied» ] [ Said.«Job » JobSlot Said.« is on the clipboard.» ] }
+    { [ Said.«Paste outcome» ] [ Said.«Job » JobSlot Said.«: » FailureSlot ] }
+    { [ Said.«Copy outcome» ] [ Said.«Job » JobSlot Said.«: » FailureSlot ] }
+    { [ Said.«Delivery outcome» ] [ Said.«Job » JobSlot Said.«: » FailureSlot ] }
+    { [ Said.«Recording interrupted» ] [ Said.«Job » JobSlot Said.«: » FailureSlot ] }
+  }
+  {
+    [ Said.«Could not start the desktop program: » DetailSlot ]
+    [ Said.«No desktop program input.» ]
+    [ Said.«Could not observe the desktop program: » DetailSlot ]
+    [ Said.«Could not supply the whole text to the desktop program: » DetailSlot ]
+    [ Said.«The desktop program ended with » DetailSlot Said.«.» ]
+    [ Said.«The credential reader did not supply a key.» ]
+    [ Said.«The kept audio could not be read.» ]
+    [ Said.«The transcription deadline was reached.» ]
+    [ Said.«The backend address must be HTTPS or a loopback HTTP address.» ]
+    [ Said.«The Gemini model must be one path segment.» ]
+    [ Said.«The transcription exchange did not complete.» ]
+    [ Said.«The transcription service returned HTTP » StatusSlot Said.«.» ]
+    [ Said.«The transcription service did not return a whole text in its expected format.» ]
+    [ Said.«The backend does not support live transcription.» ]
+    [ Said.«The streaming format is invalid.» ]
+    [ Said.«The stall interval is invalid.» ]
+    [ Said.«The reopening count is invalid.» ]
+    [ Said.«The audio could not be read.» ]
+    [ Said.«The realtime service address is not allowed.» ]
+    [ Said.«The realtime service returned a malformed event.» ]
+    [ Said.«The live stream stopped growing before its end mark.» ]
+    [ Said.«The realtime transcription deadline was reached.» ]
+    [ Said.«The service closed while opening the session.» ]
+    [ Said.«The service closed before completing all segments.» ]
+    [ Said.«The service rejected the transcription session.» ]
+    [ DetailSlot ]
+    [ DetailSlot ]
+    [ Said.«Could not build the emission runtime: » DetailSlot ]
+    [ Said.«Could not connect to the notification bus: » DetailSlot ]
+    [ Said.«The desktop notification did not succeed: » DetailSlot ]
+    [ Said.«The notification service did not return a notification ID.» ]
+    [ DetailSlot ]
+  }
+  {
+    [ Said.«The translator could not be reached.» ]
+    [ Said.«The translator did not admit the emission.» ]
+    [ Said.«The translator could not read the emission.» ]
+    [ Said.«The translator gave no outcome.» ]
+  }
+  {
+    [ Said.«The audio source disconnected.» ]
+    [ Said.«The recording could not be written in full.» ]
+    [ Said.«The audio source reported a gap.» ]
+  }
+}

@@ -61,8 +61,413 @@ pub fn configuration(sequence: Sequence) -> Configuration {
             audio_durability: AudioDurability::SyncEachPage,
             gap_handling: GapHandling::Interrupt,
         },
+        wording: wording(),
     }
 }
+// The words of a notification, written the way the Nexus's Wording holds them.
+pub fn said(text: &str) -> Part {
+    Part::Said(Words(Text(text.into())))
+}
+pub fn phrase(parts: Vec<Part>) -> Phrase {
+    Phrase(parts)
+}
+
+// The words Listener 1.2.0 showed, written out here on their own: a store from before the words
+// were kept comes to hold them. fixtures/wording-1.2.datom is the same words as a datom.
+#[allow(dead_code)] // read by tests/scenarios.rs; tests/kernel_refusals.rs has no use for it
+pub fn wording_1_2() -> Wording {
+    Wording {
+        application_name: ApplicationName(Words(Text("Listener".into()))),
+        notice_wording: NoticeWording {
+            backend_failed: BackendFailed(Notification {
+                summary: Summary(phrase(vec![said("Transcription attempt failed")])),
+                body: Body(phrase(vec![
+                    Part::BackendSlot,
+                    said(": "),
+                    Part::FailureSlot,
+                ])),
+            }),
+            exhausted: Exhausted(Notification {
+                summary: Summary(phrase(vec![said("No transcription was returned")])),
+                body: Body(phrase(vec![
+                    said("The audio for job "),
+                    Part::JobSlot,
+                    said(" remains available under its retention policy."),
+                ])),
+            }),
+            text_copied: TextCopied(Notification {
+                summary: Summary(phrase(vec![said("Text copied")])),
+                body: Body(phrase(vec![
+                    said("Job "),
+                    Part::JobSlot,
+                    said(" is on the clipboard."),
+                ])),
+            }),
+            paste_failed: PasteFailed(Notification {
+                summary: Summary(phrase(vec![said("Paste outcome")])),
+                body: Body(phrase(vec![
+                    said("Job "),
+                    Part::JobSlot,
+                    said(": "),
+                    Part::FailureSlot,
+                ])),
+            }),
+            copy_failed: CopyFailed(Notification {
+                summary: Summary(phrase(vec![said("Copy outcome")])),
+                body: Body(phrase(vec![
+                    said("Job "),
+                    Part::JobSlot,
+                    said(": "),
+                    Part::FailureSlot,
+                ])),
+            }),
+            keep_failed: KeepFailed(Notification {
+                summary: Summary(phrase(vec![said("Delivery outcome")])),
+                body: Body(phrase(vec![
+                    said("Job "),
+                    Part::JobSlot,
+                    said(": "),
+                    Part::FailureSlot,
+                ])),
+            }),
+            interrupted: Interrupted(Notification {
+                summary: Summary(phrase(vec![said("Recording interrupted")])),
+                body: Body(phrase(vec![
+                    said("Job "),
+                    Part::JobSlot,
+                    said(": "),
+                    Part::FailureSlot,
+                ])),
+            }),
+        },
+        failure_wording: FailureWording {
+            program_unstarted_words: ProgramUnstartedWords(phrase(vec![
+                said("Could not start the desktop program: "),
+                Part::DetailSlot,
+            ])),
+            program_without_input_words: ProgramWithoutInputWords(phrase(vec![said(
+                "No desktop program input.",
+            )])),
+            program_unobserved_words: ProgramUnobservedWords(phrase(vec![
+                said("Could not observe the desktop program: "),
+                Part::DetailSlot,
+            ])),
+            text_unsupplied_words: TextUnsuppliedWords(phrase(vec![
+                said("Could not supply the whole text to the desktop program: "),
+                Part::DetailSlot,
+            ])),
+            program_ended_words: ProgramEndedWords(phrase(vec![
+                said("The desktop program ended with "),
+                Part::DetailSlot,
+                said("."),
+            ])),
+            key_unsupplied_words: KeyUnsuppliedWords(phrase(vec![said(
+                "The credential reader did not supply a key.",
+            )])),
+            audio_unreadable_words: AudioUnreadableWords(phrase(vec![said(
+                "The kept audio could not be read.",
+            )])),
+            deadline_reached_words: DeadlineReachedWords(phrase(vec![said(
+                "The transcription deadline was reached.",
+            )])),
+            address_refused_words: AddressRefusedWords(phrase(vec![said(
+                "The backend address must be HTTPS or a loopback HTTP address.",
+            )])),
+            model_invalid_words: ModelInvalidWords(phrase(vec![said(
+                "The Gemini model must be one path segment.",
+            )])),
+            exchange_incomplete_words: ExchangeIncompleteWords(phrase(vec![said(
+                "The transcription exchange did not complete.",
+            )])),
+            service_status_words: ServiceStatusWords(phrase(vec![
+                said("The transcription service returned HTTP "),
+                Part::StatusSlot,
+                said("."),
+            ])),
+            response_malformed_words: ResponseMalformedWords(phrase(vec![said(
+                "The transcription service did not return a whole text in its expected format.",
+            )])),
+            live_unsupported_words: LiveUnsupportedWords(phrase(vec![said(
+                "The backend does not support live transcription.",
+            )])),
+            format_invalid_words: FormatInvalidWords(phrase(vec![said(
+                "The streaming format is invalid.",
+            )])),
+            stall_invalid_words: StallInvalidWords(phrase(vec![said(
+                "The stall interval is invalid.",
+            )])),
+            reopenings_invalid_words: ReopeningsInvalidWords(phrase(vec![said(
+                "The reopening count is invalid.",
+            )])),
+            live_audio_unreadable_words: LiveAudioUnreadableWords(phrase(vec![said(
+                "The audio could not be read.",
+            )])),
+            live_address_refused_words: LiveAddressRefusedWords(phrase(vec![said(
+                "The realtime service address is not allowed.",
+            )])),
+            live_event_malformed_words: LiveEventMalformedWords(phrase(vec![said(
+                "The realtime service returned a malformed event.",
+            )])),
+            stream_stalled_words: StreamStalledWords(phrase(vec![said(
+                "The live stream stopped growing before its end mark.",
+            )])),
+            live_deadline_reached_words: LiveDeadlineReachedWords(phrase(vec![said(
+                "The realtime transcription deadline was reached.",
+            )])),
+            service_closed_opening_words: ServiceClosedOpeningWords(phrase(vec![said(
+                "The service closed while opening the session.",
+            )])),
+            service_closed_segments_words: ServiceClosedSegmentsWords(phrase(vec![said(
+                "The service closed before completing all segments.",
+            )])),
+            session_rejected_words: SessionRejectedWords(phrase(vec![said(
+                "The service rejected the transcription session.",
+            )])),
+            network_words: NetworkWords(phrase(vec![Part::DetailSlot])),
+            service_words: ServiceWords(phrase(vec![Part::DetailSlot])),
+            runtime_unbuilt_words: RuntimeUnbuiltWords(phrase(vec![
+                said("Could not build the emission runtime: "),
+                Part::DetailSlot,
+            ])),
+            bus_unreachable_words: BusUnreachableWords(phrase(vec![
+                said("Could not connect to the notification bus: "),
+                Part::DetailSlot,
+            ])),
+            notification_failed_words: NotificationFailedWords(phrase(vec![
+                said("The desktop notification did not succeed: "),
+                Part::DetailSlot,
+            ])),
+            notification_unidentified_words: NotificationUnidentifiedWords(phrase(vec![said(
+                "The notification service did not return a notification ID.",
+            )])),
+            described_words: DescribedWords(phrase(vec![Part::DetailSlot])),
+        },
+        unobserved_wording: UnobservedWording {
+            unsubmitted: Unsubmitted(phrase(vec![said("The translator could not be reached.")])),
+            unadmitted: Unadmitted(phrase(vec![said(
+                "The translator did not admit the emission.",
+            )])),
+            undecodable: Undecodable(phrase(vec![said(
+                "The translator could not read the emission.",
+            )])),
+            unanswered: Unanswered(phrase(vec![said("The translator gave no outcome.")])),
+        },
+        interruption_wording: InterruptionWording {
+            microphone_lost: MicrophoneLost(phrase(vec![said("The audio source disconnected.")])),
+            unwritable: Unwritable(phrase(vec![said(
+                "The recording could not be written in full.",
+            )])),
+            gap: Gap(phrase(vec![said("The audio source reported a gap.")])),
+        },
+    }
+}
+
+// The tests' own words for a configuration: each failure says its arm's name, then what fills its slot.
+pub fn wording() -> Wording {
+    Wording {
+        application_name: ApplicationName(Words(Text("Hearing".into()))),
+        notice_wording: NoticeWording {
+            backend_failed: BackendFailed(Notification {
+                summary: Summary(phrase(vec![said("tried")])),
+                body: Body(phrase(vec![
+                    Part::BackendSlot,
+                    said(" said "),
+                    Part::FailureSlot,
+                ])),
+            }),
+            exhausted: Exhausted(Notification {
+                summary: Summary(phrase(vec![said("none")])),
+                body: Body(phrase(vec![said("job "), Part::JobSlot])),
+            }),
+            text_copied: TextCopied(Notification {
+                summary: Summary(phrase(vec![said("copied")])),
+                body: Body(phrase(vec![Part::JobSlot, said(" copied")])),
+            }),
+            paste_failed: PasteFailed(Notification {
+                summary: Summary(phrase(vec![said("unpasted")])),
+                body: Body(phrase(vec![Part::JobSlot, said(" / "), Part::FailureSlot])),
+            }),
+            copy_failed: CopyFailed(Notification {
+                summary: Summary(phrase(vec![said("uncopied")])),
+                body: Body(phrase(vec![Part::JobSlot, said(" / "), Part::FailureSlot])),
+            }),
+            keep_failed: KeepFailed(Notification {
+                summary: Summary(phrase(vec![said("unkept")])),
+                body: Body(phrase(vec![Part::JobSlot, said(" / "), Part::FailureSlot])),
+            }),
+            interrupted: Interrupted(Notification {
+                summary: Summary(phrase(vec![said("interrupted")])),
+                body: Body(phrase(vec![
+                    Part::JobSlot,
+                    said(" because "),
+                    Part::FailureSlot,
+                ])),
+            }),
+        },
+        failure_wording: FailureWording {
+            program_unstarted_words: ProgramUnstartedWords(phrase(vec![
+                said("ProgramUnstarted "),
+                Part::DetailSlot,
+            ])),
+            program_without_input_words: ProgramWithoutInputWords(phrase(vec![said(
+                "ProgramWithoutInput",
+            )])),
+            program_unobserved_words: ProgramUnobservedWords(phrase(vec![
+                said("ProgramUnobserved "),
+                Part::DetailSlot,
+            ])),
+            text_unsupplied_words: TextUnsuppliedWords(phrase(vec![
+                said("TextUnsupplied "),
+                Part::DetailSlot,
+            ])),
+            program_ended_words: ProgramEndedWords(phrase(vec![
+                said("ProgramEnded "),
+                Part::DetailSlot,
+            ])),
+            key_unsupplied_words: KeyUnsuppliedWords(phrase(vec![said("KeyUnsupplied")])),
+            audio_unreadable_words: AudioUnreadableWords(phrase(vec![said("AudioUnreadable")])),
+            deadline_reached_words: DeadlineReachedWords(phrase(vec![said("DeadlineReached")])),
+            address_refused_words: AddressRefusedWords(phrase(vec![said("AddressRefused")])),
+            model_invalid_words: ModelInvalidWords(phrase(vec![said("ModelInvalid")])),
+            exchange_incomplete_words: ExchangeIncompleteWords(phrase(vec![said(
+                "ExchangeIncomplete",
+            )])),
+            service_status_words: ServiceStatusWords(phrase(vec![
+                said("ServiceStatus "),
+                Part::StatusSlot,
+            ])),
+            response_malformed_words: ResponseMalformedWords(phrase(vec![said(
+                "ResponseMalformed",
+            )])),
+            live_unsupported_words: LiveUnsupportedWords(phrase(vec![said("LiveUnsupported")])),
+            format_invalid_words: FormatInvalidWords(phrase(vec![said("FormatInvalid")])),
+            stall_invalid_words: StallInvalidWords(phrase(vec![said("StallInvalid")])),
+            reopenings_invalid_words: ReopeningsInvalidWords(phrase(vec![said(
+                "ReopeningsInvalid",
+            )])),
+            live_audio_unreadable_words: LiveAudioUnreadableWords(phrase(vec![said(
+                "LiveAudioUnreadable",
+            )])),
+            live_address_refused_words: LiveAddressRefusedWords(phrase(vec![said(
+                "LiveAddressRefused",
+            )])),
+            live_event_malformed_words: LiveEventMalformedWords(phrase(vec![said(
+                "LiveEventMalformed",
+            )])),
+            stream_stalled_words: StreamStalledWords(phrase(vec![said("StreamStalled")])),
+            live_deadline_reached_words: LiveDeadlineReachedWords(phrase(vec![said(
+                "LiveDeadlineReached",
+            )])),
+            service_closed_opening_words: ServiceClosedOpeningWords(phrase(vec![said(
+                "ServiceClosedOpening",
+            )])),
+            service_closed_segments_words: ServiceClosedSegmentsWords(phrase(vec![said(
+                "ServiceClosedSegments",
+            )])),
+            session_rejected_words: SessionRejectedWords(phrase(vec![said("SessionRejected")])),
+            network_words: NetworkWords(phrase(vec![said("Network "), Part::DetailSlot])),
+            service_words: ServiceWords(phrase(vec![said("Service "), Part::DetailSlot])),
+            runtime_unbuilt_words: RuntimeUnbuiltWords(phrase(vec![
+                said("RuntimeUnbuilt "),
+                Part::DetailSlot,
+            ])),
+            bus_unreachable_words: BusUnreachableWords(phrase(vec![
+                said("BusUnreachable "),
+                Part::DetailSlot,
+            ])),
+            notification_failed_words: NotificationFailedWords(phrase(vec![
+                said("NotificationFailed "),
+                Part::DetailSlot,
+            ])),
+            notification_unidentified_words: NotificationUnidentifiedWords(phrase(vec![said(
+                "NotificationUnidentified",
+            )])),
+            described_words: DescribedWords(phrase(vec![said("Described "), Part::DetailSlot])),
+        },
+        unobserved_wording: UnobservedWording {
+            unsubmitted: Unsubmitted(phrase(vec![said("unsubmitted")])),
+            unadmitted: Unadmitted(phrase(vec![said("unadmitted")])),
+            undecodable: Undecodable(phrase(vec![said("undecodable")])),
+            unanswered: Unanswered(phrase(vec![said("unanswered")])),
+        },
+        interruption_wording: InterruptionWording {
+            microphone_lost: MicrophoneLost(phrase(vec![said("unplugged")])),
+            unwritable: Unwritable(phrase(vec![said("full")])),
+            gap: Gap(phrase(vec![said("gapped")])),
+        },
+    }
+}
+
+// The tests' own words, changed: another application name and another phrase for a copied text.
+#[allow(dead_code)] // read by tests/scenarios.rs; tests/kernel_refusals.rs has no use for it
+pub fn wording_changed() -> Wording {
+    let mut changed = wording();
+    changed.application_name = ApplicationName(Words(Text("Changed".into())));
+    changed.notice_wording.text_copied.0.summary = Summary(phrase(vec![said("changed copy")]));
+    changed
+}
+// Each of these holds one slot its phrase's context cannot fill, so a Create or a Set that brings
+// it in is refused: a job in a status phrase, a detail in a notification of a job, a job in what
+// was not observed, a job in why a recording was interrupted, a status in a detail phrase, and a
+// failure in a notice phrase of a job's own.
+#[allow(dead_code)] // read by tests/scenarios.rs; tests/kernel_refusals.rs has no use for it
+pub fn unfillable_wordings() -> Vec<(&'static str, Wording)> {
+    let mut status = wording();
+    status
+        .failure_wording
+        .service_status_words
+        .0
+        .0
+        .push(Part::JobSlot);
+    let mut notice = wording();
+    notice
+        .notice_wording
+        .exhausted
+        .0
+        .summary
+        .0
+        .0
+        .push(Part::DetailSlot);
+    let mut unobserved = wording();
+    unobserved
+        .unobserved_wording
+        .unanswered
+        .0
+        .0
+        .push(Part::JobSlot);
+    let mut interruption = wording();
+    interruption
+        .interruption_wording
+        .gap
+        .0
+        .0
+        .push(Part::JobSlot);
+    let mut detail = wording();
+    detail
+        .failure_wording
+        .described_words
+        .0
+        .0
+        .push(Part::StatusSlot);
+    let mut copied = wording();
+    copied
+        .notice_wording
+        .text_copied
+        .0
+        .body
+        .0
+        .0
+        .push(Part::FailureSlot);
+    vec![
+        ("a job in a status phrase", status),
+        ("a detail in a job's notification", notice),
+        ("a job in what was not observed", unobserved),
+        ("a job in an interruption's cause", interruption),
+        ("a status in a detail phrase", detail),
+        ("a failure in a copy notice", copied),
+    ]
+}
+
 pub fn backend(name: &str, model: &str) -> Backend {
     Backend {
         backend_name: BackendName(name.into()),
@@ -244,7 +649,9 @@ pub type JobView = std::collections::BTreeMap<String, State>;
 pub const KERNEL_SCHEMA: u32 = 2;
 pub const STATE_TABLE: &str = "listener_state_v1";
 pub const STATE_FAMILY: &str = "listener-state";
-pub const STATE_SCHEMA: &str = "listener-state-v1";
+// Matrix format 2, since Listener 1.3.0: typed failures, and the Wording in the configuration.
+// Listener 1.2.x kept format 1, `listener-state-v1`, and an open upgrades it.
+pub const STATE_SCHEMA: &str = "listener-state-v2";
 pub const STATE_KEY: &str = "state";
 pub fn family() -> TableDescriptor<listener_memory::state::Record> {
     TableDescriptor::new(

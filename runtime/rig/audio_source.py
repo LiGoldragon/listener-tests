@@ -235,6 +235,31 @@ def stop(rundir):
             else: os.kill(pid,signal.SIGKILL)
     print(json.dumps({"stopped":bool(pids)}))
 
+def kill_server(rundir):
+    """Kill the private audio server as an accident would: SIGKILL of pipewire-pulse, the policy manager
+    and pipewire, in that order, then wait until none lives and clear the sockets they left, so that a
+    later `start` finds nothing stale. A client connected to the Pulse socket sees its connection drop.
+    Returns the pids killed."""
+    pids = _pids(rundir)
+    killed = []
+    for name in ("pipewire_pulse", "policy", "pipewire"):
+        pid = pids.get(name)
+        if pid and _alive(pid):
+            os.kill(pid, signal.SIGKILL)
+            killed.append(pid)
+    deadline = time.time() + 10
+    while time.time() < deadline and any(_alive(pid) for pid in killed):
+        time.sleep(.05)
+    p = paths(rundir)
+    for leftover in (os.path.join(p["runtime"], "pipewire-0"), os.path.join(p["runtime"], "pipewire-0.lock"),
+                     p["sock"], p["sock"] + ".lock"):
+        try:
+            os.unlink(leftover)
+        except OSError:
+            pass
+    return killed
+
+
 def selftest():
     sys.path.insert(0, HERE)
     import fixture_audio as fa

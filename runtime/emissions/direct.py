@@ -295,15 +295,15 @@ def checks(direct):
                            silent_tail["commit_count"] == 1 and
                            silent_tail["only_commit_exact"] and
                            silent_tail["source_unchanged"])
-    deadline = (3, "FAILURE\tThe realtime transcription deadline was reached.")
-    stall = (3, "FAILURE\tThe live stream stopped growing before its end mark.")
+    deadline = (3, "FAILURE\tLiveDeadlineReached")
+    stall = (3, "FAILURE\tStreamStalled")
     return 0 if all((ordered, reopened, replayed_identically, minimum_exact,
                      silent_tail_dropped,
                      result["drop_caller"],
                      result["stall"][:2] == stall, result["deadline"][:2] == deadline,
                      result["handshake"][:2] == deadline, result["quiet"][:2] == (0, "HEARD"),
                      result["silence_commits"] == 0, result["missing_audio"][:2] ==
-                     (3, "FAILURE\tThe audio could not be read."))) else 1
+                     (3, "FAILURE\tLiveAudioUnreadable"))) else 1
 
 
 if __name__ == "__main__":

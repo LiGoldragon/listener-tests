@@ -5,12 +5,33 @@ in a child process under a file-size limit or a strace fault are `tests/kernel_r
 binary of its own so that no store test reopens a store beside a spawning thread) and runtime
 scenarios that run the built Listener binaries end to end (`runtime/`).
 
+Version 0.3.0 tests Listener 1.3.2, the j820 line (the words as data, Matrix format 2) merged with
+the m83j line (the greeting cohort). Its configuration and the rig's carry a full `Wording` as their
+last field, and the rig has words of its own: every phrase begins `rig:` and names itself, so a
+notification is matched to the one phrase that made it. New scenarios cover the words (a Set round
+trip, words changed while running, a typed failure rendered with its configured phrase, a phrase with
+a slot its context cannot fill refused as InvalidValue on Set and on Create), the loss of the audio
+server mid-capture (the job leaves Recording on its own, is heard and delivered once, and the next
+Toggle begins a new job), and a pair stopped while it waits for a delayed Translator (the waiting job
+is delivered on the next start, not skipped as Kept). `desktop_deadline` now has the gated program
+fork a grandchild and asserts the deadline ends the whole process group; `cancel_disconnects_live`
+asserts no audio reaches the realtime service after the Cancel reply; the recovery scenario judges the
+recovered job's one paste and every client call's exit status, no longer a search of Jobs and History
+for tries they do not show. UPGRADES.md lists every version. The Listener crates are pinned at Listener 1.3.2
+(5bc9b8c), the three contracts at the revs it pins (listener-library 6abf835, signal-listener 1796f19,
+meta-signal-listener 1664c8b); `tests/greetings.rs` holds the golden digests of those contracts.
+
+Version 0.2.3 independently checks the composed greetings of Listener's
+ordinary and meta Nexus sockets: each includes its shared caller and payload
+contract namespaces, accepts the matching greeting and refuses the 1.2.0
+source-only greeting with its current digest. It pins the daemon libraries and
+both contracts from the one greeting cohort.
+
 Version 0.2.2 adds the runtime scenario `recovery_waits_for_translator`, which proves Listener
 1.2.3: a Nexus restarted with a job still in hearing sends no recovery emission before the
 Translator has bound. The pair is started with the Translator late (a wrapper sleeps, then execs it);
 the recovered job must be transcribed and delivered exactly once, with no "translator could not be
-reached" notification. Against 1.2.2 it fails: the job ends Failed and nothing is delivered. The crate pins Listener 1.2.3
-(2f9c8c1).
+reached" notification. Against 1.2.2 it fails: the job ends Failed and nothing is delivered.
 
 Version 0.2.1 keeps the Listener 1.1.0 store fixture and its writer (`fixtures/writer-1.1.0`)
 here alone, with the scenarios that read them; Listener 1.2.2 no longer holds them.
@@ -31,6 +52,13 @@ the old crates carry `links = "signal"` and cannot share a lock with the train.
   upgrade (a schema-2 file without the row) is retried from a corrected file.
 - A schema-1 store (Listener 1.0.x), a store of a later schema and a malformed row are refused
   and left byte for byte unchanged. A 1.0.x store passes through Listener 1.1.0 first.
+- Since 0.3.0 the 1.1.0 store reads back as the current record: its prose failures as
+  `Failure::Described`, and the words Listener 1.2.0 showed as its Wording. Those words are written
+  out in `tests/support/mod.rs` (`wording_1_2`) and kept as a datom in `fixtures/wording-1.2.datom`,
+  the file Listener's upgrade decodes; one test reads the datom and compares it with the Rust words.
+- A Wording is set whole, stored whole and refused, on Create and on Set, when a phrase holds a slot
+  its context cannot fill (`a_wording_set_is_stored_whole_and_survives_a_reopen`,
+  `a_wording_with_a_slot_its_phrase_cannot_fill_is_refused_on_create_and_on_set`).
 
 ## Memory oracles
 

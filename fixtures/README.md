@@ -10,6 +10,7 @@ name those Listeners gave their store; the tests copy it into a scratch director
 | `schema-one/` | a store Listener 1.0.x wrote: kernel schema 1 | `writer/`, `schema-one` |
 | `future-schema/` | a store stamped with kernel schema 3, holding no table | `writer/`, `future-schema` |
 | `malformed-row/` | a store at kernel schema 2 whose `state` row in `listener` is a string, not a Listener record | `writer/`, `malformed-row` |
+| `wording-1.2.datom` | not a store: the words Listener 1.2.0 showed, as a `Wording` datom, the file Listener 1.3.0's upgrade decodes for a store from before the words were kept | copied unchanged from `crates/listener-memory/upgrade/wording-1.2.datom` of the Listener repository (it is also `flows/b2bd26/wording-1.2.datom`); `tests/scenarios.rs` reads it and compares it with the words written out in `tests/support/mod.rs` |
 
 `listener-1.1.0/listener.memory` has sha256
 `40215520aa5665892f383ec19fecc47b0606f195df589cf381dff8f04f9b8efa`. It is the only copy of that store: Listener's own tests no longer read it.

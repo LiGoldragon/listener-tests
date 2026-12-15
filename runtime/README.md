@@ -17,6 +17,8 @@ PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/
   `bin/` of the candidate build works). `listener-nexus` execs `listener-nexus-engine` from its own
   directory, so the two stay together.
 - `PULSE_BIN_DIR` holds `paplay`, `parecord` and `pactl`.
+- `audio_source_lost` kills and restarts the private graph's `pipewire`, `wireplumber` and
+  `pipewire-pulse`; they are the rig's own, never the host's.
 - Also on `PATH`: `python3` (standard library only), `dbus-daemon`, `opusinfo` (opus-tools), and
   `ffmpeg` or `opusdec` for the independent oracle, plus `pipewire`, `pipewire-pulse`, `pw-cli`, `pw-dump`
   and `wireplumber` for the isolated graph.
@@ -26,6 +28,17 @@ PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/
 - Optional: `LISTENER_RIG_ROOT` (the work directory: logs, receipts, fixture logs; default a fresh
   directory under `TMPDIR`), `LISTENER_RIG_SOCK_ROOT` (where the short socket directory is made;
   default `XDG_RUNTIME_DIR`), `PYTHON`.
+
+## The rig's words
+
+Listener 1.3.x keeps the words of its notifications in its Configuration, as a `Wording`: phrases of
+parts, each fixed words (`Said.«…»`) or a slot the Nexus fills (`JobSlot`, `BackendSlot`,
+`FailureSlot`, `DetailSlot`, `StatusSlot`). The rig's `config_datom` ends with one, `RIG_WORDING` in
+`rig/rig.py` (`make_wording`, `reworded`, `wording_datom`, `phrase_said`). Each phrase begins `rig:` and, apart from
+its slots, names itself: a recording-interrupted notice is `rig: Interrupted` with the body
+`rig: job <id> interrupted: rig: MicrophoneLost`, a refused address is `rig: AddressRefused`, a
+service status `rig: ServiceStatus 500`. A notification found in the fixture's log is therefore matched
+to the phrase that made it; scenarios that change the words use the prefix `rig2:`.
 
 ## How the stack is launched
 
@@ -95,7 +108,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `live_backend_fallback` | Live A fails mid-recording and live B catches up byte-identically from the stream's beginning before stop |
 | `live_stall_fallback` | A withheld live completion reaches its deadline and the completed-file backend succeeds without partial live text |
 | `nonblocking_next_recording` | A third press begins the next recording while the previous job is still hearing |
-| `cancel_disconnects_live`, `streaming_crash_recovery` | Cancel erases live artifacts and disconnects; Open recovers a crashed streaming recording from kept audio |
+| `cancel_disconnects_live`, `streaming_crash_recovery` | Cancel erases live artifacts, disconnects, and no audio event reaches the realtime service after the Cancel reply; Open recovers a crashed streaming recording from kept audio |
 | `page_sync_writer`, `gated_finish`, `full_live_stream` | A normal-page or final sync does not block capture or the next job; raw and kept Opus stay whole, and injected live ENOSPC does not interrupt Opus or file fallback |
 | `happy_openai` | Toggle, kept decodable Ogg Opus, one transcription request with the expected shape, persisted text, focused delivery once |
 | `happy_gemini` | Gemini request shape, key header, inline audio byte-identical to the kept file |
@@ -103,7 +116,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `ordering_asready` | Both recordings are delivered; readiness order is observed, not asserted |
 | `blocker` | Jobs waiting behind an occupied claim drain in recording order once the blocker is released |
 | `failure` | Fallback after HTTP 500, exhaustion keeps audio and Retranscribe delivers, zero candidates, non-loopback HTTP refused, malformed reply, missing credential |
-| `desktop_deadline` | A hung paste times out without replay or fallback copy; its child exits and the next job delivers normally |
+| `desktop_deadline` | A hung paste times out without replay or fallback copy; the program and a grandchild it forked in its own process group are both gone at the deadline, and the next job delivers normally |
 | `uncertain_paste_translator` | The Translator is killed mid-paste (the launcher stops the Nexus and ends) and the pair is started again: Open settles the paste Kept, no copy fallback, the program left running completes once |
 | `uncertain_paste_nexus` | The Nexus is killed mid-paste (the launcher stops the Translator and ends) and the pair is started again: the claim is settled on Open, Jobs is empty, no replay, the program left running completes once |
 | `restart_settles_paste_nexus` | An unanswered paste is never replayed: three Nexus kills, each followed by an Open; the receipts stay at one invocation |
@@ -111,7 +124,15 @@ and the subscriber's frames. The rig never reads the store file.
 | `recall_after_unanswered_paste` | An explicit RecallJob and an explicit Recall each hand the retained text to the desk exactly once; a restart between them adds none |
 | `restart_drains_later_jobs` | The Waiting job behind an unanswered claim is delivered once after the open; the settled job is not replayed |
 | `restart_hearing` | The Nexus is killed mid-transcription and the pair is started again: Open re-hears the job and delivers once; the stale reply adds nothing |
-| `recovery_waits_for_translator` | The same recovery, with the Translator started late (a wrapper in `pair/` sleeps `TRANSLATOR_DELAY_SECONDS`, then execs it): the Nexus holds its recovery emissions until the Translator's socket listens, so the job is delivered once, is not Failed, and no "translator could not be reached" notification appears (Listener 1.2.3) |
+| `recovery_waits_for_translator` | The same recovery, with the Translator started late (a wrapper in `pair/` sleeps `TRANSLATOR_DELAY_SECONDS`, then execs it): the Nexus holds its recovery emissions until the Translator's socket listens, so the job is delivered once, is not Failed, and no notification carries the rig's Unsubmitted phrase (Listener 1.2.3). It judges the recovered job's one paste and the exit status of every client call; the re-hear reaches the service only after the Translator is up. It does not read the stored tries, which Jobs and History do not show |
+| `recovery_stopped_while_waiting` | The pair is started with the Translator very late and stopped while the Nexus still waits for it; on the next start the job B that waited behind the job A in hearing is delivered (and A before it), once each, not skipped as Kept |
+| `recovery_claims_wait_for_bind` | Listener 1.3.2: nothing is claimed before the Translator is bound. A job B that waits behind a paste A that was in flight when the Nexus was killed is not claimed by the next start's recovery while the Translator is still unbound; the pair is stopped during that wait and started again, and B's text is delivered once, A's not replayed (on 1.3.1 recovery claimed B at once and the next start settled it Kept, so B was never delivered) |
+| `audio_source_lost` | The private audio server (pipewire-pulse and pipewire of the private graph) is killed mid-capture: the job leaves Recording on its own within a few seconds, with no Cancel; one recording-interrupted notification carries the rig's microphone-lost phrase; the audio recorded before the loss is transcribed and delivered once; with the graph started again the next Toggle begins a new job that records and delivers |
+| `wording_set_round_trip` | `Configure.Wording` sets the whole wording; Configuration reads it back as it was set, and again after the Nexus restarts |
+| `wording_applies_to_next_notification` | Words changed while the Nexus runs are the words of the next notification, application name included; earlier notifications are not said again |
+| `wording_renders_typed_failures` | A failure is rendered with the configured phrase of its arm: a status slot, a detail slot from the world (the paste program's exit), and a phrase without a slot |
+| `wording_refuses_unfillable_slots` | Six phrases each holding a slot their context cannot fill are refused as InvalidValue and leave the Configuration byte for byte as it was; a wording whose slots fit is accepted |
+| `create_refuses_unfillable_wording` | A Create that brings in such a phrase ends the pair before it binds its sockets and makes no store |
 | `partial_capture` | The Nexus is killed mid-recording: the file fails `opusinfo` before Open, is repaired on Open, and its text is delivered once |
 | `cancel_capture_failure` | A missing source is refused; Cancel keeps job and audio; Retranscribe and its refusals |
 | `retention_audio`, `retention_text` | Audio and text expire independently; expired audio is removed at the next start; expired text is not recallable |

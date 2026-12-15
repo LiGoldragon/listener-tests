@@ -1,0 +1,63 @@
+# Upgrades
+
+## 0.3.0 — Listener 1.3.2: the words as data, the lines merged
+
+The j820 line (0.2.1, 0.2.2) merged with the m83j line (0.2.3), and the tests brought to Listener
+1.3.x, which keeps the words of its notifications in its Configuration as a `Wording` and stores a
+typed `Failure`. The Listener crates are pinned at Listener 1.3.2 (5bc9b8c); the contracts at the revs it
+pins (listener-library 6abf835, signal-listener 1796f19, meta-signal-listener 1664c8b), and
+`tests/greetings.rs` holds the digests of those contracts.
+
+- The merge keeps m83j's `tests/greetings.rs` and j820's fixture writer (`fixtures/writer-1.1.0`,
+  the only writer of a historical version here besides `fixtures/writer`).
+- Rust tests: the test configuration carries a full `Wording` (`tests/support`), the store schema
+  label is `listener-state-v2`, a prose failure is `Failure::Described`, and the upgraded 1.1.0 store
+  holds the words Listener 1.2.0 showed. New: a Wording set whole is stored whole and survives a
+  reopen; a phrase with a slot its context cannot fill is refused on Create and on Set; the 1.2.0
+  words as a datom (`fixtures/wording-1.2.datom`) equal the words written out in the tests.
+  `emission_probe` prints a failure as its arm.
+- The rig has words of its own (`rig.RIG_WORDING`): every phrase begins `rig:` and names itself.
+  `config_datom` ends with a Wording, and every notification match uses those words.
+- New runtime scenarios: `audio_source_lost`, `recovery_stopped_while_waiting`,
+  `recovery_claims_wait_for_bind` (fails on 1.3.1: recovery claimed a waiting job before the Translator
+  was bound, so a pair stopped in that wait lost it as Kept; passes on 1.3.2),
+  `wording_set_round_trip`, `wording_applies_to_next_notification`,
+  `wording_renders_typed_failures`, `wording_refuses_unfillable_slots`,
+  `create_refuses_unfillable_wording`.
+- Changed: `desktop_deadline` (the gated paste program forks a grandchild; the deadline must end the
+  whole process group), `cancel_disconnects_live` (no audio event reaches the realtime service
+  after the Cancel reply), `recovery_waits_for_translator` (the check that searched Jobs and History
+  for tries, which they do not show, is dropped; every client call's exit status is judged; the
+  re-hear is shown to reach the service only after the delayed Translator is up).
+
+To upgrade: run against Listener 1.3.x binaries together with its contracts; repin `Cargo.toml` and
+recompute the digests in `tests/greetings.rs` first.
+
+## 0.2.3 — the greeting cohort (m83j)
+
+`tests/greetings.rs` independently checks the composed greetings of Listener's ordinary and meta
+Nexus sockets: each includes its shared caller and payload contract namespaces, accepts the matching
+greeting and refuses the 1.2.0 source-only greeting with its current digest. The daemon libraries and
+both contracts are pinned from the one greeting cohort (listener 9ac31b4, listener-library 6dfdf19,
+signal-listener 9cdbfaa, meta-signal-listener a3781fb, Nexus 7708f8f, Signal f8483cd, Datom Codec
+f95ddde).
+
+## 0.2.2 — the recovery waits for the Translator (j820)
+
+The runtime scenario `recovery_waits_for_translator` proves Listener 1.2.3: a Nexus restarted with a
+job still in hearing sends no recovery emission before the Translator has bound. The pair is started
+with the Translator late (a wrapper sleeps, then execs it); the recovered job must be transcribed and
+delivered exactly once, with no "translator could not be reached" notification. Against 1.2.2 it fails:
+the job ends Failed and nothing is delivered. Pinned Listener 1.2.3 (2f9c8c1).
+
+## 0.2.1 — the Listener 1.1.0 writer lives here (j820)
+
+The Listener 1.1.0 store fixture's writer, `fixtures/writer-1.1.0`, is kept in this repository alone,
+with the scenarios that read the fixture; Listener 1.2.2 no longer holds it. Pinned Listener 1.2.2
+(da7298c).
+
+## 0.2.0 and earlier
+
+0.2.0 tests Listener on the train: the store is the Matrix engine's file `listener.matrix`, the
+emission lane is `nexus_serving::EmissionLane`, and `Set::Budget` takes `listener_library::TextBudget`
+(3wih). 0.1.1 added synthetic capture gates (lexs).

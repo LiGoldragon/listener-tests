@@ -255,13 +255,17 @@ class Rig:
         self.pulse_pid = info["pid"]
         return info
 
-    def set_desk(self, paste=None, copy=None):
+    def set_desk(self, paste=None, copy=None, fork=None):
+        """Plan the desk programs: paste and copy are ok, fail or gate; fork=True makes a gated program
+        start a grandchild of its own process group (desk_sink.py)."""
         path = os.path.join(DESK, "desk-control.json")
         cur = json.load(open(path))
         if paste:
             cur["paste"] = paste
         if copy:
             cur["copy"] = copy
+        if fork is not None:
+            cur["fork"] = bool(fork)
         with open(path, "w") as f:
             json.dump(cur, f)
         for kind in ("paste", "copy"):
@@ -413,11 +417,13 @@ class Rig:
             found[name] = (st.st_dev, st.st_ino, st.st_ctime_ns)
         return found
 
-    def start_pair(self, verb, capacity=64, config=None, translator_delay=None):
+    def start_pair(self, verb, capacity=64, config=None, translator_delay=None, wait=True):
         """Start the Nexus (Create or Open) and the Translator together, and wait for the four sockets.
         A socket a stopped pair left behind is not one of them: each must be bound anew by this start.
         With translator_delay (seconds) the Translator is started late, through a sleeping wrapper; the
-        wait for the four sockets is the same, and the Translator is looked up only once they are bound."""
+        wait for the four sockets is the same, and the Translator is looked up only once they are bound.
+        With wait=False the launcher is started and returned at once, its sockets not waited for: the
+        caller watches the pair come up, or stops it first (`socket_identities` shows what is bound)."""
         left = self.socket_identities()
         self.pair_starts += 1
         self.capacity = capacity
@@ -426,6 +432,8 @@ class Rig:
         self.receipt(event="pair-argv", argv=argv, startup=startup)
         p = self.proc("pair-%d" % self.pair_starts, argv, service_env())
         self.pair = p
+        if not wait:
+            return p
         end = now() + PAIR_START_SECONDS
         while True:
             bound = self.socket_identities()
@@ -592,8 +600,24 @@ class Rig:
         return p
 
     # ---------- teardown ----------
+    def kill_grandchildren(self):
+        """Teardown: end any grandchild a desk program started that its process group's end did not."""
+        for entry in self.desk_log():
+            if entry.get("event") != "grandchild":
+                continue
+            try:
+                command = open("/proc/%d/cmdline" % entry["pid"], "rb").read()
+            except OSError:
+                continue
+            if b"time.sleep" in command:
+                try:
+                    os.kill(entry["pid"], signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
     def teardown(self):
         self.release_all_gates()
+        self.kill_grandchildren()
         try:
             self.stop_pair()
         except Exception as error:
@@ -622,10 +646,116 @@ class Rig:
         shutil.rmtree(SOCKS, ignore_errors=True)
 
 
+# ---------- the rig's own words ----------
+#
+# Listener 1.3.0 keeps the words of its notifications in its Configuration, as a Wording: a phrase
+# is parts, each fixed words or a slot the Nexus fills when it renders. The rig does not use the
+# words Listener 1.2.0 showed. Each phrase of its own begins with "rig:" and, apart from its slots,
+# names what it is, so a notification found in the notification fixture's log is matched to the
+# one phrase that made it. Scenarios that change the words give the replacement phrases another
+# prefix ("rig2:") and set them with `Configure.Wording`.
+
+class Slot(str):
+    """A slot of a phrase: the Nexus fills it when it renders the phrase."""
+
+
+JOB, BACKEND, FAILURE, DETAIL, STATUS = (Slot(name) for name in
+                                         ("JobSlot", "BackendSlot", "FailureSlot", "DetailSlot", "StatusSlot"))
+
+# The members of each part of a Wording, in the order the datom holds them (listener-library's
+# ethos, `Wording`).
+NOTICE_ORDER = ("BackendFailed", "Exhausted", "TextCopied", "PasteFailed", "CopyFailed", "KeepFailed",
+                "Interrupted")
+FAILURE_ORDER = (
+    "ProgramUnstarted", "ProgramWithoutInput", "ProgramUnobserved", "TextUnsupplied", "ProgramEnded",
+    "KeyUnsupplied", "AudioUnreadable", "DeadlineReached", "AddressRefused", "ModelInvalid",
+    "ExchangeIncomplete", "ServiceStatus", "ResponseMalformed", "LiveUnsupported", "FormatInvalid",
+    "StallInvalid", "ReopeningsInvalid", "LiveAudioUnreadable", "LiveAddressRefused",
+    "LiveEventMalformed", "StreamStalled", "LiveDeadlineReached", "ServiceClosedOpening",
+    "ServiceClosedSegments", "SessionRejected", "Network", "Service", "RuntimeUnbuilt",
+    "BusUnreachable", "NotificationFailed", "NotificationUnidentified", "Described")
+UNOBSERVED_ORDER = ("Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
+INTERRUPTION_ORDER = ("MicrophoneLost", "Unwritable", "Gap")
+# The failures that carry a Detail (words from the world) and the one that carries a status: the
+# only slots their phrases can fill.
+DETAIL_FAILURES = frozenset(("ProgramUnstarted", "ProgramUnobserved", "TextUnsupplied", "ProgramEnded",
+                             "Network", "Service", "RuntimeUnbuilt", "BusUnreachable",
+                             "NotificationFailed", "Described"))
+STATUS_FAILURES = frozenset(("ServiceStatus",))
+
+
+def _failure_phrase(arm, prefix):
+    if arm in DETAIL_FAILURES:
+        return ["%s %s " % (prefix, arm), DETAIL]
+    if arm in STATUS_FAILURES:
+        return ["%s %s " % (prefix, arm), STATUS]
+    return ["%s %s" % (prefix, arm)]
+
+
+def make_wording(prefix="rig:", application=None):
+    """A Wording of the rig's, as plain data: {"application": words, "notices": {name: (summary, body)},
+    "failures": {arm: phrase}, "unobserved": {name: phrase}, "interruptions": {name: phrase}}. A phrase is
+    a list of parts, a str (fixed words) or a Slot. Every phrase begins with the prefix."""
+    return {
+        "application": application or ("%s Listener" % prefix),
+        "notices": {
+            "BackendFailed": (["%s BackendFailed" % prefix],
+                              ["%s backend " % prefix, BACKEND, " failed: ", FAILURE]),
+            "Exhausted": (["%s Exhausted" % prefix], ["%s job " % prefix, JOB, " exhausted"]),
+            "TextCopied": (["%s TextCopied" % prefix], ["%s job " % prefix, JOB, " copied"]),
+            "PasteFailed": (["%s PasteFailed" % prefix], ["%s job " % prefix, JOB, " paste: ", FAILURE]),
+            "CopyFailed": (["%s CopyFailed" % prefix], ["%s job " % prefix, JOB, " copy: ", FAILURE]),
+            "KeepFailed": (["%s KeepFailed" % prefix], ["%s job " % prefix, JOB, " keep: ", FAILURE]),
+            "Interrupted": (["%s Interrupted" % prefix],
+                            ["%s job " % prefix, JOB, " interrupted: ", FAILURE]),
+        },
+        "failures": {arm: _failure_phrase(arm, prefix) for arm in FAILURE_ORDER},
+        "unobserved": {name: ["%s %s" % (prefix, name)] for name in UNOBSERVED_ORDER},
+        "interruptions": {name: ["%s %s" % (prefix, name)] for name in INTERRUPTION_ORDER},
+    }
+
+
+RIG_WORDING = make_wording("rig:")
+
+
+def reworded(wording, **changes):
+    """A copy of a wording with phrases replaced: reworded(w, failures={"ServiceStatus": [...]},
+    notices={"Exhausted": (summary, body)}, application="words")."""
+    new = {key: (dict(value) if isinstance(value, dict) else value) for key, value in wording.items()}
+    for key, value in changes.items():
+        if key == "application":
+            new[key] = value
+        else:
+            new[key].update(value)
+    return new
+
+
+def phrase_datom(parts):
+    """A phrase as a datom: `[ Said.«words» JobSlot ... ]`."""
+    return "[ %s ]" % " ".join(str(part) if isinstance(part, Slot) else "Said.«%s»" % part for part in parts)
+
+
+def wording_datom(wording):
+    """The datom of a Wording: `{ «application» <notices> <failures> <unobserved> <interruptions> }`."""
+    notices = " ".join("{ %s %s }" % (phrase_datom(wording["notices"][name][0]),
+                                      phrase_datom(wording["notices"][name][1])) for name in NOTICE_ORDER)
+    failures = " ".join(phrase_datom(wording["failures"][arm]) for arm in FAILURE_ORDER)
+    unobserved = " ".join(phrase_datom(wording["unobserved"][name]) for name in UNOBSERVED_ORDER)
+    interruptions = " ".join(phrase_datom(wording["interruptions"][name]) for name in INTERRUPTION_ORDER)
+    return "{ «%s» { %s } { %s } { %s } { %s } }" % (wording["application"], notices, failures, unobserved,
+                                                    interruptions)
+
+
+def phrase_said(parts, **fills):
+    """What a phrase says once its slots are filled: phrase_said(p, job="j", status=500)."""
+    names = {JOB: "job", BACKEND: "backend", FAILURE: "failure", DETAIL: "detail", STATUS: "status"}
+    return "".join(str(fills[names[part]]) if isinstance(part, Slot) else part for part in parts)
+
+
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
                  delivery="Pasted", sequence="AsRecorded", audio_kept="Forever", text_kept="Forever",
                  live=False, live_dir=None, stall=5, reopenings=3,
-                 start_deadline=2, desktop_deadline=5, live_shortest=0):
+                 start_deadline=2, desktop_deadline=5, live_shortest=0, wording=None):
     protocol = ("OpenAiRealtimeTranscription.{ 24000 100 %d }" % live_shortest if live else "OpenAiTranscription")
     address = ("ws://127.0.0.1:%d/v1/realtime?intent=transcription" % REALTIME_PORT if live
                else "http://127.0.0.1:%d" % OPENAI_PORT)
@@ -640,11 +770,13 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
         "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "
         "{ 65536 32 } "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
-        "Disabled Disabled 0 2 SyncEachPage Interrupt } }"
+        "Disabled Disabled 0 2 SyncEachPage Interrupt } "
+        "%s }"
     ) % (" ".join(backends), " ".join(order_list), delivery, sequence, audio_kept, text_kept,
          source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),
          os.path.join(HERE, "bin", "read-key"), audio_dir, live_dir or os.path.join(audio_dir, "live"),
-         stall, reopenings, start_deadline, desktop_deadline, server)
+         stall, reopenings, start_deadline, desktop_deadline, server,
+         wording_datom(wording or RIG_WORDING))
 
 
 def make_wav(name, ids):

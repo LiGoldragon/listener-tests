@@ -68,7 +68,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Ok(Outcome::Listening(Listening_Data::Failure(failure))) => {
-            println!("FAILURE\t{}", failure.0);
+            // The failure is typed since Listener 1.3.0: it prints as its arm, with no words of its own.
+            println!("FAILURE\t{failure:?}");
             ExitCode::from(3)
         }
         Ok(Outcome::Listening(Listening_Data::Partial(partial))) => {
