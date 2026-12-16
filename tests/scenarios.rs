@@ -27,8 +27,8 @@ fn create(directory: &TempDir, sequence: Sequence) -> listener_memory::Memory {
 fn reopen(directory: &TempDir) -> listener_memory::Memory {
     definition(directory).open().unwrap()
 }
-fn turn() -> Input {
-    Input::Turn(Options {
+fn admit() -> Input {
+    Input::Admit(Options {
         delivery_option: None,
         backend_name_vector_option: None,
     })
@@ -421,7 +421,7 @@ fn one_recording_stale_interrupt_and_refused_operations_leave_consistent_state()
     assert!(
         memory
             .execute(request(
-                Input::Turn(Options {
+                Input::Admit(Options {
                     delivery_option: None,
                     backend_name_vector_option: None
                 }),
@@ -435,7 +435,7 @@ fn one_recording_stale_interrupt_and_refused_operations_leave_consistent_state()
     assert_eq!(
         execute(
             &memory,
-            Input::Turn(Options {
+            Input::Admit(Options {
                 delivery_option: None,
                 backend_name_vector_option: None
             }),
@@ -443,7 +443,7 @@ fn one_recording_stale_interrupt_and_refused_operations_leave_consistent_state()
             Some("third")
         )
         .output,
-        Output::Turning(Turning::NoBackend)
+        Output::Admitting(Admitting::NoBackend)
     );
 }
 
@@ -606,20 +606,34 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
             state
         }
     }
+    // The ruled fold of the level stream: the newest Level is the whole state.
+    #[derive(Clone)]
+    struct Loudness(Level);
+    impl Following for Loudness {
+        type Change = Level;
+
+        fn after(_: Self, change: Level) -> Self {
+            Self(change)
+        }
+    }
     struct Fixture {
         id: JobId,
         text: Text,
         jobs: Publisher<Jobs, JobChange>,
+        levels: Publisher<Loudness, Level>,
     }
     impl Answering for Fixture {
-        fn toggle(&self) -> Result<signal_listener::Toggling, signal_listener::Output> {
-            Ok(signal_listener::Toggling::Began(self.id.clone()))
+        fn begin(&self) -> Result<signal_listener::Beginning, signal_listener::Output> {
+            Ok(signal_listener::Beginning::Began(self.id.clone()))
         }
-        fn toggle_custom(
+        fn begin_custom(
             &self,
             _: &Options,
-        ) -> Result<signal_listener::Toggling, signal_listener::Output> {
-            Ok(signal_listener::Toggling::Ended(self.id.clone()))
+        ) -> Result<signal_listener::Beginning, signal_listener::Output> {
+            Ok(signal_listener::Beginning::Unchanged)
+        }
+        fn end(&self) -> Result<signal_listener::Ending, signal_listener::Output> {
+            Ok(signal_listener::Ending::Ended(self.id.clone()))
         }
         fn cancel(&self) -> Result<JobId, signal_listener::Output> {
             Ok(self.id.clone())
@@ -651,23 +665,38 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
                 Box::pin(frames);
             Ok(signal::Stream::from(frames))
         }
+        fn levels(&self) -> Result<signal::Stream<Level, Level>, signal_listener::Output> {
+            let frames = self.levels.open().map(|frame| match frame {
+                Frame::Opened(level) => Frame::Opened(level.0),
+                Frame::Changed(level) => Frame::Changed(level),
+                Frame::Lagged(level) => Frame::Lagged(level.0),
+            });
+            let frames: std::pin::Pin<Box<dyn futures_util::Stream<Item = _> + Send>> =
+                Box::pin(frames);
+            Ok(signal::Stream::from(frames))
+        }
     }
     let fixture = Fixture {
         id: JobId("paired".into()),
         text: Text("paired-text".into()),
         jobs: Publisher::create(Jobs(Vec::new()), Capacity(2)).unwrap(),
+        levels: Publisher::create(Loudness(Level(0)), Capacity(2)).unwrap(),
     };
     let scenarios = [
         Scenario {
-            input: Input::Toggle,
-            expected: Output::Toggled(signal_listener::Toggling::Began(fixture.id.clone())),
+            input: Input::Begin,
+            expected: Output::Begun(signal_listener::Beginning::Began(fixture.id.clone())),
         },
         Scenario {
-            input: Input::ToggleCustom(Options {
+            input: Input::BeginCustom(Options {
                 delivery_option: None,
                 backend_name_vector_option: None,
             }),
-            expected: Output::CustomToggled(signal_listener::Toggling::Ended(fixture.id.clone())),
+            expected: Output::CustomBegun(signal_listener::Beginning::Unchanged),
+        },
+        Scenario {
+            input: Input::End,
+            expected: Output::Ended(signal_listener::Ending::Ended(fixture.id.clone())),
         },
         Scenario {
             input: Input::Cancel,
@@ -729,6 +758,27 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
     );
 
     let frame = Output::Subscribed(Frame::Changed(change.clone()));
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Output, rkyv::rancor::Error>(&bytes).unwrap(),
+        frame
+    );
+
+    // Levels is a second stream beside Subscribe: it opens on the newest Level, and each
+    // measured Level is one Changed frame.
+    let Answer::Level(mut levels) = Input::Levels.answer(&fixture) else {
+        panic!("Levels yielded a one-shot result")
+    };
+    assert_eq!(
+        levels.next().now_or_never(),
+        Some(Some(Frame::Opened(Level(0))))
+    );
+    fixture.levels.publish(Level(250));
+    assert_eq!(
+        levels.next().now_or_never(),
+        Some(Some(Frame::Changed(Level(250))))
+    );
+    let frame = Output::Level(Frame::Changed(Level(250)));
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&frame).unwrap();
     assert_eq!(
         rkyv::from_bytes::<Output, rkyv::rancor::Error>(&bytes).unwrap(),
@@ -902,13 +952,61 @@ fn datom_queries_and_refusals_keep_the_approved_shapes() {
             UnknownBackend(BackendName("missing".into()))
         ))
     );
-    let ordinary: signal_listener::Output = Potential::from("Toggled.Began.job")
+    let ordinary: signal_listener::Output = Potential::from("Begun.Began.job")
         .actualize(&mut budget())
         .unwrap();
     assert_eq!(
         ordinary,
-        signal_listener::Output::Toggled(signal_listener::Toggling::Began(JobId("job".into())))
+        signal_listener::Output::Begun(signal_listener::Beginning::Began(JobId("job".into())))
     );
+    for (spelled, expected) in [
+        (
+            "Begun.Unchanged",
+            signal_listener::Output::Begun(signal_listener::Beginning::Unchanged),
+        ),
+        (
+            "CustomBegun.Began.job",
+            signal_listener::Output::CustomBegun(signal_listener::Beginning::Began(JobId(
+                "job".into(),
+            ))),
+        ),
+        (
+            "Ended.Ended.job",
+            signal_listener::Output::Ended(signal_listener::Ending::Ended(JobId("job".into()))),
+        ),
+        (
+            "Ended.Unchanged",
+            signal_listener::Output::Ended(signal_listener::Ending::Unchanged),
+        ),
+    ] {
+        let output: signal_listener::Output =
+            Potential::from(spelled).actualize(&mut budget()).unwrap();
+        assert_eq!(output, expected, "{spelled}");
+    }
+    for (spelled, expected) in [
+        ("Begin", signal_listener::Input::Begin),
+        ("End", signal_listener::Input::End),
+        ("Levels", signal_listener::Input::Levels),
+        (
+            "BeginCustom.{ None Some.[ fixture ] }",
+            signal_listener::Input::BeginCustom(Options {
+                delivery_option: None,
+                backend_name_vector_option: Some(vec![BackendName("fixture".into())]),
+            }),
+        ),
+    ] {
+        let input: signal_listener::Input =
+            Potential::from(spelled).actualize(&mut budget()).unwrap();
+        assert_eq!(input, expected, "{spelled}");
+    }
+    for removed in ["Toggle", "ToggleCustom.{ None None }"] {
+        assert!(
+            Potential::<signal_listener::Input>::from(removed)
+                .actualize(&mut budget())
+                .is_err(),
+            "{removed}"
+        );
+    }
 }
 
 // RC13 coverage: Last. Catches a Last that answers by insertion order or by the first job,
@@ -1110,13 +1208,13 @@ fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen
     assert_eq!(settings(&reopened).term_vector, kept);
 }
 
-// RC13 coverage: explicit overrides. Catches a Turn that ignores or reorders the explicit
+// RC13 coverage: explicit overrides. Catches an Admit that ignores or reorders the explicit
 // backend order or delivery, a job that rereads Order or Delivery from the current
 // configuration at hearing or delivery time, Tries resolving the configured order instead of
 // the job's snapshot, an unknown override name that still starts a recording or commits a
 // change, and snapshots lost on reopen.
 #[test]
-fn turn_overrides_are_snapshotted_against_later_configuration_and_survive_reopen() {
+fn admit_overrides_are_snapshotted_against_later_configuration_and_survive_reopen() {
     let directory = TempDir::new().unwrap();
     let memory = create(&directory, Sequence::AsRecorded);
     let speech = BackendName("speech".into());
@@ -1125,7 +1223,7 @@ fn turn_overrides_are_snapshotted_against_later_configuration_and_survive_reopen
     let custom_order = vec![whisper.clone(), speech.clone()];
     let output = changed(
         &memory,
-        Input::Turn(Options {
+        Input::Admit(Options {
             delivery_option: Some(Delivery::Copied),
             backend_name_vector_option: Some(custom_order.clone()),
         }),
@@ -1133,7 +1231,7 @@ fn turn_overrides_are_snapshotted_against_later_configuration_and_survive_reopen
         Some("custom"),
         changes(&[("custom", State::Recording)], &[]),
     );
-    assert!(matches!(output, Output::Turning(Turning::Fresh(_))));
+    assert!(matches!(output, Output::Admitting(Admitting::Fresh(_))));
     stop(&memory, "custom");
     apply(&memory, Set::Delivery(Delivery::Pasted));
     apply(&memory, Set::Order(vec![speech.clone(), whisper.clone()]));
@@ -1175,7 +1273,7 @@ fn turn_overrides_are_snapshotted_against_later_configuration_and_survive_reopen
     assert_eq!(
         execute(
             &memory,
-            Input::Turn(Options {
+            Input::Admit(Options {
                 delivery_option: None,
                 backend_name_vector_option: Some(vec![BackendName("missing".into())]),
             }),
@@ -1183,7 +1281,7 @@ fn turn_overrides_are_snapshotted_against_later_configuration_and_survive_reopen
             Some("unknown"),
         ),
         Committed {
-            output: Output::Turning(Turning::UnknownBackend(UnknownBackend(BackendName(
+            output: Output::Admitting(Admitting::UnknownBackend(UnknownBackend(BackendName(
                 "missing".into()
             )))),
             changes: changes(&[], &[]),
@@ -1204,11 +1302,11 @@ fn audio_location_archives_with_its_original_directory_across_reopen() {
     let fresh = capture(&memory, "first", 0, "one");
     let original = location("/fixture/audio-before", "first");
     assert_eq!(fresh.audio_location, original);
-    let turning = Output::Turning(Turning::Fresh(fresh));
-    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&turning).unwrap();
+    let admitting = Output::Admitting(Admitting::Fresh(fresh));
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&admitting).unwrap();
     assert_eq!(
         rkyv::from_bytes::<Output, rkyv::rancor::Error>(&bytes).unwrap(),
-        turning
+        admitting
     );
     apply(
         &memory,
@@ -1334,16 +1432,33 @@ fn every_commit_reports_exactly_its_state_changes_and_queries_change_nothing() {
     ] {
         observe(&memory, input, 0);
     }
+    // Nothing is recording: a Seal finds nothing to seal and changes nothing.
+    assert_eq!(
+        observe(&memory, Input::Seal, 0),
+        Output::Sealing(Sealing::Idle)
+    );
     let recording = |id| changes(&[(id, State::Recording)], &[]);
-    changed(&memory, turn(), 1, Some("a"), recording("a"));
+    changed(&memory, admit(), 1, Some("a"), recording("a"));
+    // A job is recording: an Admit, whatever it names, answers Running and changes nothing.
+    for input in [admit(), overriding(&["missing"]), overriding(&[])] {
+        assert_eq!(
+            observe(&memory, input, 1),
+            Output::Admitting(Admitting::Running)
+        );
+    }
     changed(
         &memory,
-        turn(),
+        Input::Seal,
         1,
         None,
         changes(&[("a", State::Transcribing)], &[]),
     );
-    changed(&memory, turn(), 2, Some("b"), recording("b"));
+    // The job is sealed and nothing records: a second Seal is Idle again.
+    assert_eq!(
+        observe(&memory, Input::Seal, 1),
+        Output::Sealing(Sealing::Idle)
+    );
+    changed(&memory, admit(), 2, Some("b"), recording("b"));
     assert_eq!(
         changed(
             &memory,
@@ -1584,7 +1699,7 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
         JobView::from([("early".to_string(), State::Transcribing)])
     );
 
-    subscriber.follow(&memory, turn(), 2, Some("a"));
+    subscriber.follow(&memory, admit(), 2, Some("a"));
     assert_eq!(
         subscriber.refuse(&memory, Input::Requeue(JobId("a".into())), 2),
         Output::Requeueing(Requeueing::InProgress(JobState {
@@ -1595,15 +1710,15 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
     subscriber.refuse(&memory, Input::Interrupt(JobId("missing".into())), 2);
     subscriber.fail(&memory, hearing("a", "too early"), 2, None);
     subscriber.fail(&memory, finishing("a"), 2, None);
-    subscriber.follow(&memory, turn(), 3, None);
+    subscriber.follow(&memory, Input::Seal, 3, None);
     let heard = subscriber.follow(&memory, hearing("a", "one"), 3, None);
     assert_eq!(
         heard.output,
         Output::Next(Next::Deliverable(ready("a", "one", Delivery::Kept)))
     );
     assert_eq!(subscriber.ruled().get("a"), Some(&State::Waiting));
-    subscriber.fail(&memory, turn(), 3, Some("a"));
-    subscriber.fail(&memory, turn(), 3, None);
+    subscriber.fail(&memory, admit(), 3, Some("a"));
+    subscriber.fail(&memory, admit(), 3, None);
     subscriber.fail(&memory, hearing("a", "twice"), 3, None);
     subscriber.follow(&memory, finishing("a"), 4, None);
     assert!(!subscriber.ruled().contains_key("a"));
@@ -1618,9 +1733,9 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
         None,
     );
     assert_eq!(failed.changes, changes(&[("early", State::Failed)], &[]));
-    subscriber.follow(&memory, turn(), 6, Some("c"));
+    subscriber.follow(&memory, admit(), 6, Some("c"));
     subscriber.follow(&memory, Input::Drop, 6, None);
-    subscriber.follow(&memory, turn(), 7, Some("i"));
+    subscriber.follow(&memory, admit(), 7, Some("i"));
     subscriber.follow(&memory, Input::Interrupt(JobId("i".into())), 7, None);
     subscriber.refuse(&memory, Input::Drop, 7);
     assert_eq!(subscriber.ruled().get("early"), Some(&State::Failed));
@@ -1698,7 +1813,7 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
         14,
     );
 
-    subscriber.follow(&memory, turn(), 15, Some("restarted"));
+    subscriber.follow(&memory, admit(), 15, Some("restarted"));
     drop(memory);
     let memory = reopen(&directory);
     subscriber.agree(&memory, "reopen");
@@ -1819,7 +1934,7 @@ fn configured_with(mut configuration: Configuration, set: &Set) -> Configuration
     configuration
 }
 fn overriding(names: &[&str]) -> Input {
-    Input::Turn(Options {
+    Input::Admit(Options {
         delivery_option: None,
         backend_name_vector_option: Some(names.iter().map(|text| name(text)).collect()),
     })
@@ -2186,7 +2301,7 @@ fn a_claimed_job_stays_waiting_until_it_is_finished_or_recovered() {
         assert_eq!(job(&record, "claimed").state, State::Waiting);
     };
     holds_claim(&memory);
-    execute(&memory, turn(), 2, Some("fresh"));
+    execute(&memory, admit(), 2, Some("fresh"));
     holds_claim(&memory);
     execute(&memory, Input::Interrupt(JobId("fresh".into())), 2, None);
     holds_claim(&memory);
@@ -2336,8 +2451,8 @@ fn removing_every_backend_while_transcribing_falls_back_then_exhausts_without_we
         );
     }
     assert_eq!(
-        observe(&memory, turn(), 4),
-        Output::Turning(Turning::NoBackend)
+        observe(&memory, admit(), 4),
+        Output::Admitting(Admitting::NoBackend)
     );
     drop(memory);
     let memory = reopen(&directory);
@@ -2626,7 +2741,9 @@ fn an_unknown_override_backend_is_refused_by_name_and_records_nothing() {
         assert_eq!(
             execute(&memory, overriding(names), 1, Some("job")),
             Committed {
-                output: Output::Turning(Turning::UnknownBackend(UnknownBackend(name("missing")))),
+                output: Output::Admitting(Admitting::UnknownBackend(UnknownBackend(name(
+                    "missing"
+                )))),
                 changes: changes(&[], &[]),
             }
         );
@@ -2634,7 +2751,7 @@ fn an_unknown_override_backend_is_refused_by_name_and_records_nothing() {
     assert_eq!(
         execute(&memory, overriding(&[]), 1, Some("job")),
         Committed {
-            output: Output::Turning(Turning::NoBackend),
+            output: Output::Admitting(Admitting::NoBackend),
             changes: changes(&[], &[]),
         }
     );
@@ -2752,9 +2869,9 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
         state: State::Waiting,
     };
     // One value of the one shared type fills every refusal that names an unknown backend:
-    // Memory's Turning and Applying, and both wire contracts below.
+    // Memory's Admitting and Applying, and both wire contracts below.
     let _: [Output; 2] = [
-        Output::Turning(Turning::UnknownBackend(unknown.clone())),
+        Output::Admitting(Admitting::UnknownBackend(unknown.clone())),
         Output::Applying(Applying::UnknownBackend(unknown.clone())),
     ];
     struct Fixture {
@@ -2762,15 +2879,20 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
         progress: JobState,
     }
     impl Answering for Fixture {
-        fn toggle(&self) -> Result<signal_listener::Toggling, signal_listener::Output> {
+        fn begin(&self) -> Result<signal_listener::Beginning, signal_listener::Output> {
             Err(signal_listener::Output::Refused(Refused_Data::NoBackend))
         }
-        fn toggle_custom(
+        fn begin_custom(
             &self,
             _: &Options,
-        ) -> Result<signal_listener::Toggling, signal_listener::Output> {
+        ) -> Result<signal_listener::Beginning, signal_listener::Output> {
             Err(signal_listener::Output::Refused(
                 Refused_Data::UnknownBackend(self.unknown.clone()),
+            ))
+        }
+        fn end(&self) -> Result<signal_listener::Ending, signal_listener::Output> {
+            Err(signal_listener::Output::Refused(
+                Refused_Data::NothingRecording,
             ))
         }
         fn cancel(&self) -> Result<JobId, signal_listener::Output> {
@@ -2802,6 +2924,9 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
         ) -> Result<signal::Stream<Vec<JobState>, JobChange>, signal_listener::Output> {
             Err(signal_listener::Output::Refused(Refused_Data::Unwritable))
         }
+        fn levels(&self) -> Result<signal::Stream<Level, Level>, signal_listener::Output> {
+            Err(signal_listener::Output::Refused(Refused_Data::NoMicrophone))
+        }
     }
     let fixture = Fixture {
         unknown: unknown.clone(),
@@ -2809,7 +2934,7 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
     };
     for (input, expected) in [
         (
-            signal_listener::Input::ToggleCustom(Options {
+            signal_listener::Input::BeginCustom(Options {
                 delivery_option: None,
                 backend_name_vector_option: Some(vec![name("missing")]),
             }),
@@ -3233,6 +3358,84 @@ fn datom_spells_job_change_and_subscribed_frames_by_the_ruled_names() {
     }
 }
 
+fn every_level_frame() -> Vec<signal::Frame<Level, Level>> {
+    use signal::Frame;
+    vec![
+        Frame::Opened(Level(0)),
+        Frame::Changed(Level(250)),
+        Frame::Changed(Level(1000)),
+        Frame::Lagged(Level(731)),
+    ]
+}
+
+// The Level frames through the Signal archive. Catches a Level frame that comes back as another
+// frame or another number, and a reader that accepts a truncated archive.
+#[test]
+fn level_frames_survive_the_signal_archive_and_corrupt_bytes_are_refused() {
+    use signal::{ByteViewable, Restorable, Signal, Signalizable};
+    for frame in every_level_frame() {
+        let output = signal_listener::Output::Level(frame);
+        let bytes = output.signalize().unwrap().bytes().to_vec();
+        assert_eq!(
+            Signal::<signal_listener::Output>::from(bytes.clone())
+                .restore()
+                .unwrap(),
+            output
+        );
+        assert!(
+            Signal::<signal_listener::Output>::from(bytes[..bytes.len() - 1].to_vec())
+                .restore()
+                .is_err()
+        );
+    }
+}
+
+// The Datom spelling of the Level frames and their round-trip: a Level is its bare number, in
+// thousandths of full scale. Catches a Level spelled as a struct, a frame renamed, and a reader
+// that accepts trailing text or a word where the number belongs.
+#[cfg(feature = "datom")]
+#[test]
+fn datom_spells_level_frames_as_opened_and_changed_numbers() {
+    use datom_codec::{Composing, Datomizable};
+    use signal::Frame;
+    for (spelled, frame) in [
+        ("Level.Opened.0", Frame::Opened(Level(0))),
+        ("Level.Changed.250", Frame::Changed(Level(250))),
+        ("Level.Changed.1000", Frame::Changed(Level(1000))),
+        ("Level.Lagged.731", Frame::Lagged(Level(731))),
+    ] {
+        let output = signal_listener::Output::Level(frame);
+        assert_eq!(
+            decode::<signal_listener::Output>(spelled).unwrap(),
+            output,
+            "{spelled}"
+        );
+    }
+    let budget = || datom_codec::Budget {
+        remaining: 1024,
+        reader: 4096_usize.try_into().unwrap(),
+        depth: 0,
+        maximum_depth: 64,
+    };
+    for frame in every_level_frame() {
+        let output = signal_listener::Output::Level(frame);
+        let datom = output.datomize(Vec::new());
+        assert_eq!(
+            signal_listener::Output::compose(&datom, &mut budget()).unwrap(),
+            output
+        );
+    }
+    for wrong in [
+        "Level.Opened.loud",
+        "Level.Changed.{ 250 }",
+        "Level.Changed.250 extra",
+        "Level.Changed.",
+        "Level.250",
+    ] {
+        assert!(decode::<signal_listener::Output>(wrong).is_err(), "{wrong}");
+    }
+}
+
 // The InProgress invariant: Requeue refuses every job that is Recording, Transcribing or
 // Waiting with InProgress carrying its current JobState, however the job reached that state,
 // and requeues every terminal job with kept audio. Catches a Requeue that resets an in-progress
@@ -3343,7 +3546,7 @@ fn duplicate_order_names_are_kept_as_written_on_create_set_and_reopen_unruled() 
 // its order; an Order that leaves a backend out keeps that backend configured. Catches a
 // RemoveBackend that clears, rebuilds or reorders the Order, one that changes an Order which
 // did not name the removed backend, a Set::Order that deletes the backends it leaves out, a
-// later Turn that does not use the remaining Order, and an Order naming the removed backend
+// later Admit that does not use the remaining Order, and an Order naming the removed backend
 // accepted afterwards.
 #[test]
 fn removing_a_backend_keeps_the_rest_of_the_configured_order_in_its_order() {
@@ -3542,12 +3745,13 @@ fn written_configuration() -> Configuration {
             page_packets: PagePackets(1),
             audio_durability: AudioDurability::SyncEachPage,
             gap_handling: GapHandling::Interrupt,
+            level_interval: LevelInterval(Milliseconds(50)),
         },
         wording: wording_1_2(),
     }
 }
 
-// Everything the 1.1.0 writer did, read back: job "kept" (a turn at 100, interrupted at 101,
+// Everything the 1.1.0 writer did, read back: job "kept" (an admit at 100, interrupted at 101,
 // heard at 102 with three tries) and job "imported" (an import at 103 of a text from 90), the
 // delivery claim the hearing left on "kept", and the configuration. `Unanswered` was variant 1
 // of the old `Unobserved` and is variant 2 now: it must come back as `Unanswered`, not as the

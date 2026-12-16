@@ -1,5 +1,58 @@
 # Upgrades
 
+## 0.4.0 — The Listener proposal 2.2.0: Begin and End, Admit and Seal, Levels
+
+Tests the Listener of the proposal 2.2.0 (Listener 1.4.0; its contracts listener-library 0.5.0,
+signal-listener 1.1.0, meta-signal-listener 1.3.0). Toggle is gone from the ordinary contract: `Begin`
+and `BeginCustom.Options` begin a job when none records and otherwise answer `Begun.Unchanged`
+(`CustomBegun.Unchanged`) and change nothing; `End` ends the recording job (`Ended.Ended.<id>`, the
+job becomes Transcribing) or answers `Ended.Unchanged`; `Levels` answers a stream, `Level.Opened.<n>`
+and then `Level.Changed.<n>` every level interval while a capture runs, a Level being the loudest
+sample of the interval in thousandths of full scale (0 to 1000). The recording settings gain the
+last field `LevelInterval` (the rig's is 50 ms), and the store is format 3, `listener-state-v3`.
+- Rust, `tests/scenarios.rs` and `tests/support/mod.rs`: Memory's `Turn` and `Turning` are `Admit`
+  and `Admitting` (`Fresh`, `Running`, `NoBackend`, `UnknownBackend`) and `Seal` and `Sealing`
+  (`Running.<id>`, `Idle`). What a second `turn()` did, sealing the recording job, is now `Seal`;
+  `stop` seals. New checks: an `Admit` while a job records, whatever its override, answers
+  `Admitting::Running` and changes nothing; a `Seal` with nothing recording answers `Sealing::Idle`,
+  before the first job and again after it is sealed. The two `Answering` fixtures implement `begin`,
+  `begin_custom`, `end` and `levels` (the paired-capability fixture also serves the Levels stream
+  from a third publisher: `Level.Opened.0`, then `Level.Changed.250`). The datom spellings are
+  `Begun.Began.job`, `Begun.Unchanged`, `CustomBegun.Began.job`, `Ended.Ended.job`,
+  `Ended.Unchanged`, the inputs `Begin`, `End`, `Levels` and `BeginCustom.{ None Some.[ fixture ] }`,
+  `Toggle` and `ToggleCustom` refused, and the frames `Level.Opened.0`, `Level.Changed.250`,
+  `Level.Changed.1000` and `Level.Lagged.731`; two new tests carry the Level frames through the Signal
+  archive and the datom spelling. `RecordingSettings` in the support configuration and in the 1.1.0
+  store's expected record has `level_interval: 50 ms`, which is what an upgraded store takes
+  (`upgrade/level-1.4.datom`); the 1.1.0 store fixture opens, reads back whole, and is upgraded to the
+  new format. The hand-built family in `tests/support/mod.rs` is `listener-state-v3` (the kernel
+  refusals fixture finds its crash windows only with it).
+- `tests/greetings.rs`: the golden digests are recomputed from the new contracts by running the code.
+  Changed: LIBRARY_OWN -7913446312459295863 (was 2551238460395181660), ORDINARY_OWN
+  -7658928631102603115 (was -515977483640725193), RELEASE_PUBLIC 6397264560490891719 (was
+  -8825309290544124026), RELEASE_META 3292737838925811623 (was 7374499263739556963). Unchanged: META_OWN,
+  PUBLIC_CALL_OWN, META_CALL_OWN. PREVIOUS_PUBLIC and PREVIOUS_META are now the 1.3.x release digests.
+- Runtime rig: the configuration datom ends its recording settings with `50`; every press is `Begin`
+  (first) or `End` (second), matched against `Begun.Began.`, `CustomBegun.Began.` and `Ended.Ended.`;
+  the preflight that proves the private graph runs before `Begin` and `BeginCustom`. `rig.stream`
+  opens any long-lived ordinary stream (`subscribe` uses it). Two new scenarios:
+  `begin_while_recording_end_when_idle` (`End` idle answers `Ended.Unchanged`; `Begin` and
+  `BeginCustom` while recording answer `Begun.Unchanged` and `CustomBegun.Unchanged`, start no job and
+  leave the first recording going, whose kept audio holds both utterances; `End` ends that job, which
+  is delivered once; a further `End` is `Ended.Unchanged`) and `levels_stream` (`Levels` during a
+  recording with sound playing: `Level.Opened.<n>`, then `Level.Changed.<n>` lines, some above 0,
+  none above 1000).
+- Evidence, all on Prometheus: `cargo test` 59 passed (3 ignored child-process and strace tests), with
+  `--features datom` 66 passed; clippy `-D warnings` for both and `cargo fmt --check` clean. The whole
+  rig against the Listener binaries built from the worktree (1.4.0), `runtime/run.sh` with no scenario
+  named: exit 0; `emission_sessions` and all 62 scenarios of the Python rig pass (376 checks, none
+  failed; 358 before, and the two new scenarios add 18). Run against the first worktree build (numbered
+  1.3.7) it passed the same way, 376 checks.
+- Pins: the evidence above was run with the Listener crates and the three contracts taken by path from
+  their uncommitted worktrees, the same source that landed. `Cargo.toml` pins the landed revisions:
+  listener-wire, listener-memory and listener-emission at Listener 1.4.0 2a5dbb73, listener-library
+  0.5.0 at 4d3697fa, signal-listener 1.1.0 at 28a96aca and meta-signal-listener 1.3.0 at 9a6c1fa3.
+
 ## 0.3.4 — Repin to Listener 1.3.6
 
 No new scenario and no changed test: listener-wire, listener-memory and listener-emission are pinned

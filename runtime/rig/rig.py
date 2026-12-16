@@ -583,19 +583,25 @@ class Rig:
                      source="fixture.monitor", sources=sources, nodes=info.get("nodes_after"))
 
     def listener(self, datom, **kw):
-        if datom == "Toggle" or datom.startswith("ToggleCustom"):
+        if datom == "Begin" or datom.startswith("BeginCustom"):
             self.assert_private_recording()
         return self.call("listener", datom, **kw)
 
     def meta(self, datom, **kw):
         return self.call("listener-meta", datom, **kw)
 
+    def stream(self, datom, outfile):
+        """Long-lived ordinary stream (Subscribe, Levels); frames append to outfile."""
+        f = open(outfile, "ab")
+        p = subprocess.Popen([os.path.join(BIN, "listener"), datom], env=clean_env(), stdout=f,
+                             stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
+        self.procs["%s-%s" % (datom.lower(), os.path.basename(outfile))] = p
+        self.receipt(event="stream-open", datom=datom, pid=p.pid, out=outfile)
+        return p
+
     def subscribe(self, outfile):
         """Long-lived ordinary Subscribe; frames append to outfile."""
-        f = open(outfile, "ab")
-        p = subprocess.Popen([os.path.join(BIN, "listener"), "Subscribe"], env=clean_env(), stdout=f,
-                             stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
-        self.procs["subscribe-%s" % os.path.basename(outfile)] = p
+        p = self.stream("Subscribe", outfile)
         self.receipt(event="subscribe-open", pid=p.pid, out=outfile)
         return p
 
@@ -772,7 +778,7 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
         "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "
         "{ 65536 32 } "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
-        "Disabled Disabled 0 2 SyncEachPage Interrupt } "
+        "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } "
         "%s }"
     ) % (" ".join(backends), " ".join(order_list), delivery, sequence, audio_kept, text_kept,
          source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),

@@ -60,6 +60,7 @@ pub fn configuration(sequence: Sequence) -> Configuration {
             page_packets: PagePackets(1),
             audio_durability: AudioDurability::SyncEachPage,
             gap_handling: GapHandling::Interrupt,
+            level_interval: LevelInterval(Milliseconds(50)),
         },
         wording: wording(),
     }
@@ -498,7 +499,7 @@ pub fn execute(
 pub fn start(memory: &listener_memory::Memory, id: &str, moment: i64) -> Fresh_Data {
     let result = execute(
         memory,
-        Input::Turn(Options {
+        Input::Admit(Options {
             delivery_option: None,
             backend_name_vector_option: None,
         }),
@@ -512,7 +513,7 @@ pub fn start(memory: &listener_memory::Memory, id: &str, moment: i64) -> Fresh_D
             state: State::Recording
         })]
     );
-    let Output::Turning(Turning::Fresh(fresh)) = result.output else {
+    let Output::Admitting(Admitting::Fresh(fresh)) = result.output else {
         panic!("fresh recording expected")
     };
     assert_eq!(fresh.audio_location.job_id, JobId(id.into()));
@@ -520,17 +521,8 @@ pub fn start(memory: &listener_memory::Memory, id: &str, moment: i64) -> Fresh_D
 }
 pub fn stop(memory: &listener_memory::Memory, id: &str) {
     assert_eq!(
-        execute(
-            memory,
-            Input::Turn(Options {
-                delivery_option: None,
-                backend_name_vector_option: None
-            }),
-            0,
-            None
-        )
-        .output,
-        Output::Turning(Turning::Running(JobId(id.into())))
+        execute(memory, Input::Seal, 0, None).output,
+        Output::Sealing(Sealing::Running(JobId(id.into())))
     );
 }
 pub fn hearing(id: &str, text: &str) -> Input {
@@ -649,9 +641,10 @@ pub type JobView = std::collections::BTreeMap<String, State>;
 pub const KERNEL_SCHEMA: u32 = 2;
 pub const STATE_TABLE: &str = "listener_state_v1";
 pub const STATE_FAMILY: &str = "listener-state";
-// Matrix format 2, since Listener 1.3.0: typed failures, and the Wording in the configuration.
-// Listener 1.2.x kept format 1, `listener-state-v1`, and an open upgrades it.
-pub const STATE_SCHEMA: &str = "listener-state-v2";
+// Matrix format 3, since Listener 1.4.0: the level interval in each recording settings.
+// Listener 1.3.x kept format 2, `listener-state-v2` (typed failures, and the Wording in the
+// configuration), and Listener 1.2.x format 1, `listener-state-v1`; an open upgrades either.
+pub const STATE_SCHEMA: &str = "listener-state-v3";
 pub const STATE_KEY: &str = "state";
 pub fn family() -> TableDescriptor<listener_memory::state::Record> {
     TableDescriptor::new(

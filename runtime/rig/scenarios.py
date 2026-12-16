@@ -132,11 +132,11 @@ def make_wav(rig, name, ids):
 
 
 def record(rig, name, ids, hold=None, label=None):
-    """Toggle, play the tone utterances into the private sink, Toggle again."""
+    """Begin, play the tone utterances into the private sink, End."""
     wav = make_wav(rig, "utt-%s.wav" % name, ids)
     dur = wav_seconds(wav)
-    rc, out, err = rig.listener("Toggle", label=(label or name) + ":start")
-    if rc != 0 or not out.startswith("Toggled.Began."):
+    rc, out, err = rig.listener("Begin", label=(label or name) + ":start")
+    if rc != 0 or not out.startswith("Begun.Began."):
         return {"error": (rc, out, err)}
     jid = out.rsplit(".", 1)[1]
     t_began = time.time()
@@ -159,7 +159,7 @@ def record(rig, name, ids, hold=None, label=None):
     else:
         time.sleep(hold)
     t_end_call = time.time()
-    rc2, out2, err2 = rig.listener("Toggle", label=(label or name) + ":end")
+    rc2, out2, err2 = rig.listener("End", label=(label or name) + ":end")
     t_ended = time.time()
     return {"job": jid, "start": out, "end": out2, "end_rc": rc2, "played": ids, "wav": wav,
             "wav_seconds": round(dur, 2), "held_s": round(t_end_call - t_began, 2),
@@ -168,8 +168,8 @@ def record(rig, name, ids, hold=None, label=None):
 
 def record_file(rig, wav, label):
     """Record one already-synthetic file through the same private graph."""
-    rc, out, err = rig.listener("Toggle", label=label + ":start")
-    if rc != 0 or not out.startswith("Toggled.Began."):
+    rc, out, err = rig.listener("Begin", label=label + ":start")
+    if rc != 0 or not out.startswith("Begun.Began."):
         return {"error": (rc, out, err)}
     began_wall = time.time()
     jid = out.rsplit(".", 1)[1]
@@ -178,7 +178,7 @@ def record_file(rig, wav, label):
     time.sleep(.35)
     player = A.play_cmd(R.PA, wav, background=True, loops=1)
     player.wait(timeout=15)
-    rc2, out2, err2 = rig.listener("Toggle", label=label + ":end")
+    rc2, out2, err2 = rig.listener("End", label=label + ":end")
     return {"job": jid, "start": out, "end": out2, "end_rc": rc2, "error": err2,
             "began_wall": began_wall, "ended_wall": time.time()}
 
@@ -251,18 +251,18 @@ def s_live_capture_artifacts(rig, c):
                                        "--channels=1", "--format=float32le", "--raw", reference)
     c.ok("independent reference capture connects to private graph", A.await_capture(R.PA, timeout=10))
     wav = make_wav(rig, "live.wav", [2, 8])
-    rc, out, err = rig.listener("Toggle", label="live:start")
-    c.ok("live recording begins", rc == 0 and out.startswith("Toggled.Began."), (out, err))
-    if rc != 0 or not out.startswith("Toggled.Began."):
+    rc, out, err = rig.listener("Begin", label="live:start")
+    c.ok("live recording begins", rc == 0 and out.startswith("Begun.Began."), (out, err))
+    if rc != 0 or not out.startswith("Begun.Began."):
         reference_recorder.kill(); return
     jid = out.rsplit(".", 1)[1]
     live_dir = os.path.join(R.AUDIO, "live"); pcm=os.path.join(live_dir,jid+".pcm"); end=os.path.join(live_dir,jid+".end")
     assert A.await_capture(R.PA, timeout=10)
     A.play_cmd(R.PA, wav, background=True, loops=1); time.sleep(max(4.0, 2.2*wav_seconds(wav)))
     before_end = os.path.getsize(pcm) if os.path.exists(pcm) else 0
-    rc2, out2, err2 = rig.listener("Toggle", label="live:end")
+    rc2, out2, err2 = rig.listener("End", label="live:end")
     reference_recorder.send_signal(signal.SIGINT); reference_recorder.wait(timeout=10)
-    c.ok("stop answers immediately", rc2 == 0 and out2 == "Toggled.Ended."+jid, (out2,err2))
+    c.ok("stop answers immediately", rc2 == 0 and out2 == "Ended.Ended."+jid, (out2,err2))
     deadline=time.time()+10
     while time.time()<deadline and not os.path.exists(end): time.sleep(.05)
     c.ok("end mark appears only after stop and after raw samples", before_end>0 and os.path.isfile(end) and os.path.getsize(pcm)>=before_end,
@@ -282,7 +282,7 @@ def s_live_capture_artifacts(rig, c):
 def s_happy_openai(rig, c):
     stack(rig)
     r = record(rig, "happy", [3, 7, 12], label="happy")
-    c.ok("toggle began and ended", "error" not in r and r["end"] == "Toggled.Ended." + r["job"], r)
+    c.ok("Begin began and End ended", "error" not in r and r["end"] == "Ended.Ended." + r["job"], r)
     jid = r["job"]
     state = wait_job_gone_or_failed(rig, jid)
     c.ok("job delivered and retired from Jobs", state == "gone", state)
@@ -349,17 +349,17 @@ def s_ordering(rig, c, sequence):
     c.ok("Jobs answers while the first transcription is in flight", rc == 0 and "Transcribing" in out, out[:200])
     c.note("Jobs latency while transcribing (s)", jobs_latency)
     b_start = time.time()
-    rc, out, err = rig.listener("Toggle", label="second:start")
+    rc, out, err = rig.listener("Begin", label="second:start")
     b_started_after = round(time.time() - b_start, 3)
-    c.ok("second Toggle begins recording while first is transcribing", out.startswith("Toggled.Began.") and b_started_after < 2.0,
+    c.ok("second Begin begins recording while first is transcribing", out.startswith("Begun.Began.") and b_started_after < 2.0,
          {"out": out, "seconds": b_started_after})
-    b_id = out.rsplit(".", 1)[1] if out.startswith("Toggled.Began.") else None
+    b_id = out.rsplit(".", 1)[1] if out.startswith("Begun.Began.") else None
     wav = make_wav(rig, "utt-second.wav", [7])
     assert A.await_capture(R.PA, timeout=10)
     A.play_cmd(R.PA, wav, background=True)
     time.sleep(max(4.0, 2.2 * wav_seconds(wav)))
-    rc, out, err = rig.listener("Toggle", label="second:end")
-    c.ok("second Toggle ends the second recording", out == "Toggled.Ended." + str(b_id), out)
+    rc, out, err = rig.listener("End", label="second:end")
+    c.ok("second End ends the second recording", out == "Ended.Ended." + str(b_id), out)
     # wait for both to drain
     end = time.time() + 45
     order = []
@@ -481,7 +481,7 @@ def s_failure(rig, c):
     # A later Retranscribe resolves the same names against the new configuration.
     attempts_before = len(wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0]))
     exhausted_before = len(wait_notify(rig, R.RIG_WORDING["notices"]["Exhausted"][0][0]))
-    rc, out, err = rig.listener("Toggle", label="f3-zero:start")
+    rc, out, err = rig.listener("Begin", label="f3-zero:start")
     z_id = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "utt-f3.wav", [12])
     assert A.await_capture(R.PA, timeout=10)
@@ -489,7 +489,7 @@ def s_failure(rig, c):
     A.play_cmd(R.PA, wav)
     rig.meta("Configure.RemoveBackend.fixture", label="f3-remove")
     rig.meta("Configure.RemoveBackend.gem", label="f3-remove")
-    rc, out, err = rig.listener("Toggle", label="f3-zero:end")
+    rc, out, err = rig.listener("End", label="f3-zero:end")
     st = wait_job_gone_or_failed(rig, z_id)
     c.ok("F3 active walk keeps its backend snapshot after removal", st == "gone" and
          [d["text"] for d in desk_received(rig, "paste")][-1:] == [expected_text([12])], st)
@@ -835,7 +835,7 @@ def s_recovery_claims_wait_for_bind(rig, c):
 def s_partial_capture(rig, c):
     """Kill the Nexus during a recording: the tail is repaired and the recording is heard on Open."""
     stack(rig)
-    rc, out, err = rig.listener("Toggle", label="pc:start")
+    rc, out, err = rig.listener("Begin", label="pc:start")
     jid = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "utt-pc.wav", [3])
     assert A.await_capture(R.PA, timeout=10)
@@ -860,13 +860,13 @@ def s_cancel_and_capture_failure(rig, c):
     # failed capture: an absent source is refused and the fresh job removed, leaving prior jobs as they were
     prior, _ = jobs_map(rig)
     rig.meta("Configure.Source.Named.no-such-source")
-    rc, out, err = rig.listener("Toggle", label="absent-source")
+    rc, out, err = rig.listener("Begin", label="absent-source")
     c.ok("a refused start is refused as NoMicrophone", out == "Refused.NoMicrophone", out)
     after, _ = jobs_map(rig)
     c.ok("the refused start leaves no job behind", after == prior, after)
     rig.meta("Configure.Source.Named.fixture.monitor")
     # cancel keeps job and audio, and skips hearing
-    rc, out, err = rig.listener("Toggle", label="cancel:start")
+    rc, out, err = rig.listener("Begin", label="cancel:start")
     jid = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "utt-cx.wav", [7])
     assert A.await_capture(R.PA, timeout=10)
@@ -1009,7 +1009,7 @@ def s_slow_subscriber_meta(rig, c):
 def s_slow_subscriber_ordinary(rig, c):
     """Overflow past publisher capacity with a removal in the middle: the subscriber converges and misses no removal."""
     stack(rig, config=R.config_datom(audio_kept="Days.0", text_kept="Days.0"), capacity=2)
-    rc, out, err = rig.listener("Toggle", label="x-start")
+    rc, out, err = rig.listener("Begin", label="x-start")
     x_id = out.rsplit(".", 1)[1]
     time.sleep(0.5)
     rig.listener("Cancel", label="x-cancel")          # X: Cancelled, audio kept, live until the next start prunes it
@@ -1019,7 +1019,7 @@ def s_slow_subscriber_ordinary(rig, c):
     os.kill(sub.pid, signal.SIGSTOP)
     for i in range(1100):                              # small changes until the socket buffer is full
         rig.meta("Remember.{ %d «flood %d» }" % (1700000000 + i, i), label="flood-remember")
-    rc, out, err = rig.listener("Toggle", label="y-start")   # this start prunes X (Forgotten) and the flood
+    rc, out, err = rig.listener("Begin", label="y-start")   # this start prunes X (Forgotten) and the flood
     y_id = out.rsplit(".", 1)[1]
     rig.listener("Cancel", label="y-cancel")
     time.sleep(0.5)
@@ -1091,7 +1091,7 @@ def s_unsubmitted(rig, c):
     nothing; once the pair is started again, Open recovers the interrupted recording from its kept
     audio, and the job is heard and delivered once."""
     stack(rig)
-    rc, out, err = rig.listener("Toggle", label="uns:start")
+    rc, out, err = rig.listener("Begin", label="uns:start")
     jid = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "utt-uns.wav", [3])
     assert A.await_capture(R.PA, timeout=10)
@@ -1121,7 +1121,7 @@ def s_subscribe_race(rig, c):
 
     def flood():
         for i in range(40):
-            rig.listener("Toggle", label="race-toggle")
+            rig.listener("Begin", label="race-toggle")
             rig.listener("Cancel", label="race-cancel")
 
     t = threading.Thread(target=flood)
@@ -1169,7 +1169,7 @@ def s_failure_limits(rig, c):
 
 
 def s_delivery_modes(rig, c):
-    """Paste failure falls back to copy; Copied and Kept delivery; ToggleCustom overrides the delivery."""
+    """Paste failure falls back to copy; Copied and Kept delivery; BeginCustom overrides the delivery."""
     stack(rig)
     rig.set_desk(paste="fail", copy="ok")
     a = record(rig, "dm-fallback", [3], label="fallback")
@@ -1191,30 +1191,30 @@ def s_delivery_modes(rig, c):
     rc, out, err = rig.listener("RecallJob." + k["job"], label="recall-kept")
     c.ok("Kept text is retained and recallable", out.startswith("JobRecalled.") and "utterance 9" in out, out)
     rig.meta("Configure.Delivery.Pasted")
-    rc, out, err = rig.listener("ToggleCustom.{ Some.Copied Some.[ fixture ] }", label="custom-probe")
-    c.note("ToggleCustom options probe", (rc, out, err), grade="observation")
-    if out.startswith("CustomToggled.Began."):
+    rc, out, err = rig.listener("BeginCustom.{ Some.Copied Some.[ fixture ] }", label="custom-probe")
+    c.note("BeginCustom options probe", (rc, out, err), grade="observation")
+    if out.startswith("CustomBegun.Began."):
         cid = out.rsplit(".", 1)[1]
         wav = make_wav(rig, "utt-dm-custom.wav", [12])
         assert A.await_capture(R.PA, timeout=10)
         A.play_cmd(R.PA, wav, background=True)
         time.sleep(max(4.0, 2.2 * wav_seconds(wav)))
-        rig.listener("Toggle", label="custom-end")
+        rig.listener("End", label="custom-end")
         st = wait_job_gone_or_failed(rig, cid)
-        c.ok("ToggleCustom with a Copied override copies instead of pasting", st == "gone" and [d["text"] for d in desk_received(rig, "copy")][-1:] == [expected_text([12])], st)
+        c.ok("BeginCustom with a Copied override copies instead of pasting", st == "gone" and [d["text"] for d in desk_received(rig, "copy")][-1:] == [expected_text([12])], st)
 
 
 def s_refusals(rig, c):
     """Typed refusals of the ordinary and meta surfaces, each refused without effect."""
     stack(rig)
-    rc, out, err = rig.listener("ToggleCustom.{ None Some.[ nosuch ] }", label="unknown-backend")
-    c.ok("a Toggle naming an unknown backend is refused UnknownBackend and starts nothing", out == "Refused.UnknownBackend.nosuch", (out, err))
+    rc, out, err = rig.listener("BeginCustom.{ None Some.[ nosuch ] }", label="unknown-backend")
+    c.ok("a BeginCustom naming an unknown backend is refused UnknownBackend and starts nothing", out == "Refused.UnknownBackend.nosuch", (out, err))
     rc, out, err = rig.meta("Configure.Order.[ nosuch ]", label="order-unknown")
     c.ok("an Order naming an unknown backend is refused UnknownBackend by meta",
          rc == 0 and out == "Refused.UnknownBackend.nosuch", (rc, out, err))
     rig.meta("Configure.Order.[ ]", label="order-empty")
-    rc, out, err = rig.listener("Toggle", label="no-backend")
-    c.ok("a Toggle with no backend order is refused NoBackend", out == "Refused.NoBackend", (out, err))
+    rc, out, err = rig.listener("Begin", label="no-backend")
+    c.ok("a Begin with no backend order is refused NoBackend", out == "Refused.NoBackend", (out, err))
     rig.meta("Configure.Order.[ fixture ]", label="order-restore")
     rc, out, err = rig.listener("Recall", label="recall-empty")
     c.ok("Recall with nothing kept is refused NothingKept", out == "Refused.NothingKept", out)
@@ -1237,7 +1237,7 @@ def s_missing_source_refused_without_fallback(rig, c):
     rc, out, err = rig.meta("Configure.Source.Named.no-such-source", label="missing-source-configure")
     c.ok("missing source is explicitly named", rc == 0 and out.startswith("Configured.Source.Named.no-such-source"), (out, err))
     before, _ = jobs_map(rig)
-    rc, out, err = rig.listener("Toggle", label="missing-source-toggle")
+    rc, out, err = rig.listener("Begin", label="missing-source-toggle")
     after, _ = jobs_map(rig)
     c.ok("missing source is refused NoMicrophone instead of falling back", out == "Refused.NoMicrophone" and before == after,
          {"out": out, "error": err, "before": before, "after": after})
@@ -1246,13 +1246,13 @@ def s_missing_source_refused_without_fallback(rig, c):
 
 
 def s_guard_refuses_default(rig, c):
-    """Changing Source to Default is refused by the fail-closed harness before Toggle executes."""
+    """Changing Source to Default is refused by the fail-closed harness before Begin executes."""
     stack(rig)
     rc, out, err = rig.meta("Configure.Source.Default", label="unsafe-default")
     c.ok("unsafe Default was installed for the negative guard probe", rc == 0 and out.startswith("Configured.Source.Default"), (out, err))
     before, _ = jobs_map(rig)
     try:
-        rig.listener("Toggle", label="must-not-run-default")
+        rig.listener("Begin", label="must-not-run-default")
     except RuntimeError as error:
         refused = "Default source/server is forbidden" in str(error)
     else:
@@ -1262,14 +1262,14 @@ def s_guard_refuses_default(rig, c):
 
 
 def s_guard_refuses_external_server(rig, c):
-    """A named but non-private Pulse socket is refused before Toggle executes."""
+    """A named but non-private Pulse socket is refused before Begin executes."""
     safe = R.config_datom()
     private = "Named.«unix:%s»" % A.paths(R.PA)["sock"]
     unsafe = safe.replace(private, "Named.«unix:/host/session/pulse/native»")
     stack(rig, config=unsafe)
     before, _ = jobs_map(rig)
     try:
-        rig.listener("Toggle", label="must-not-run-external")
+        rig.listener("Begin", label="must-not-run-external")
     except RuntimeError as error:
         refused = "not the private PipeWire Pulse socket" in str(error)
     else:
@@ -1293,7 +1293,7 @@ def s_realtime_out_of_order(rig, c):
     stack(rig, config=R.config_datom(live=True))
     rig.set_realtime_plan("out_of_order", ["first segment", "second segment", "third segment"])
     r = record(rig, "realtime-order", [3, 7], hold=6.0, label="realtime-order")
-    c.ok("live record began and ended", "error" not in r and r["end"] == "Toggled.Ended." + r["job"], r)
+    c.ok("live record began and ended", "error" not in r and r["end"] == "Ended.Ended." + r["job"], r)
     state = wait_job_gone_or_failed(rig, r["job"], timeout=45)
     commits = wait_realtime(rig, "commit", 2, 5)
     completed = [x for x in rig.realtime_log() if x.get("event") == "completed"]
@@ -1458,9 +1458,9 @@ def s_realtime_partial_after_raw_failure(rig, c):
         # Let the live Reader notice that its stream stopped growing. The file
         # backend cannot run until the kept recording is whole.
         time.sleep(1.5)
-        rc, out, err = rig.listener("Toggle", label="partial raw failure:end")
+        rc, out, err = rig.listener("End", label="partial raw failure:end")
         c.ok("kept recording still stops normally",
-             rc == 0 and out == "Toggled.Ended." + jid, (rc, out, err))
+             rc == 0 and out == "Ended.Ended." + jid, (rc, out, err))
         state = wait_job_gone_or_failed(rig, jid, timeout=45)
         batches = [x for x in replies(rig) if x.get("route") == "openai"]
         received = desk_received(rig, "paste")
@@ -1622,9 +1622,9 @@ def s_live_stall_fallback(rig, c):
                     "«Transcribe all words exactly as heard.» 20 }" % R.OPENAI_PORT)
     stack(rig, config=R.config_datom(live=True, stall=1, extra_backends=[file_backend], order=["fixture", "file"]))
     rig.set_realtime_plan("withhold", ["must not be retained"])
-    rc, out, err = rig.listener("Toggle", label="stall:start")
-    c.ok("stall recording begins", rc == 0 and out.startswith("Toggled.Began."), (out, err))
-    if not out.startswith("Toggled.Began."): return
+    rc, out, err = rig.listener("Begin", label="stall:start")
+    c.ok("stall recording begins", rc == 0 and out.startswith("Begun.Began."), (out, err))
+    if not out.startswith("Begun.Began."): return
     jid = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "stall.wav", [9])
     assert A.await_capture(R.PA, timeout=10)
@@ -1634,8 +1634,8 @@ def s_live_stall_fallback(rig, c):
     os.kill(nexus_pid, signal.SIGSTOP)
     time.sleep(2.5)
     os.kill(nexus_pid, signal.SIGCONT)
-    rc, out, err = rig.listener("Toggle", label="stall:end")
-    c.ok("stop answers after recorder resumes", rc == 0 and out == "Toggled.Ended." + jid, (out, err))
+    rc, out, err = rig.listener("End", label="stall:end")
+    c.ok("stop answers after recorder resumes", rc == 0 and out == "Ended.Ended." + jid, (out, err))
     state = wait_job_gone_or_failed(rig, jid, timeout=45)
     c.ok("stalled live backend falls through to file backend after stop", state == "gone" and
          len([x for x in replies(rig) if x.get("route") == "openai"]) >= 1,
@@ -1649,14 +1649,14 @@ def s_nonblocking_next_recording(rig, c):
     stack(rig, config=R.config_datom(live=True, desktop_deadline=1))
     rig.set_realtime_plan("withhold", ["late"])
     first = record(rig, "nonblocking-first", [3], hold=3.0, label="first")
-    c.ok("second press answers Ended while hearing is unresolved", first.get("end", "").startswith("Toggled.Ended."), first)
+    c.ok("second press answers Ended while hearing is unresolved", first.get("end", "").startswith("Ended.Ended."), first)
     c.note("second press-to-Ended seconds", first.get("end_call_s"))
-    t = time.time(); rc, out, err = rig.listener("Toggle", label="third-press"); elapsed=time.time()-t
+    t = time.time(); rc, out, err = rig.listener("Begin", label="third-press"); elapsed=time.time()-t
     c.note("third press-to-Began seconds", round(elapsed, 3))
     c.ok("third press begins a new recording while first hearing remains in flight",
-         rc == 0 and out.startswith("Toggled.Began."),
+         rc == 0 and out.startswith("Begun.Began."),
          {"out": out, "err": err, "ws": rig.realtime_log()[-8:]})
-    if out.startswith("Toggled.Began."):
+    if out.startswith("Begun.Began."):
         second=out.rsplit(".",1)[1]
         rig.listener("Cancel", label="third-cancel")
         c.ok("new recording is independently cancellable", wait_job_gone_or_failed(rig, second, 5) == "Cancelled")
@@ -1667,9 +1667,9 @@ def s_cancel_disconnects_live(rig, c):
     event reaches the realtime service after the Cancel reply."""
     stack(rig, config=R.config_datom(live=True, stall=20))
     rig.set_realtime_plan("withhold", ["never"])
-    rc, out, err=rig.listener("Toggle", label="cancel-live:start")
-    c.ok("live capture starts", out.startswith("Toggled.Began."), (out,err))
-    if not out.startswith("Toggled.Began."): return
+    rc, out, err=rig.listener("Begin", label="cancel-live:start")
+    c.ok("live capture starts", out.startswith("Begun.Began."), (out,err))
+    if not out.startswith("Begun.Began."): return
     jid=out.rsplit(".",1)[1]
     # Voiced audio for longer than the wait below, so that it is still being recorded when Cancel is sent.
     wav=make_wav(rig,"cancel-live.wav",[7,3,12,5,9,2]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True)
@@ -1706,9 +1706,9 @@ def s_cancel_while_opening(rig, c, chunk_ms=100, hold=OPENING_HOLD):
     stack(rig, config=R.config_datom(live=True, stall=20, reopenings=2, live_chunk=chunk_ms))
     rig.set_realtime_plan("normal", ["never"], session_updated_hold=hold)
     c.note("streaming chunk milliseconds", chunk_ms)
-    rc, out, err = rig.listener("Toggle", label="cancel-opening:start")
-    c.ok("live capture starts", out.startswith("Toggled.Began."), (out, err))
-    if not out.startswith("Toggled.Began."): return
+    rc, out, err = rig.listener("Begin", label="cancel-opening:start")
+    c.ok("live capture starts", out.startswith("Begun.Began."), (out, err))
+    if not out.startswith("Begun.Began."): return
     jid = out.rsplit(".", 1)[1]
     # Voiced audio, so that audio would be on its way if the session were treated as open.
     wav = make_wav(rig, "cancel-opening.wav", [7, 3, 12, 5, 9, 2])
@@ -1747,9 +1747,9 @@ def s_cancel_while_opening(rig, c, chunk_ms=100, hold=OPENING_HOLD):
     connections = [x for x in log if x.get("event") == "connected"]
     c.ok("no second connection during the hold plus a second (reopenings configured at 2)",
          len(connections) == 1, {"connections": connections})
-    rc, out, err = rig.listener("Toggle", label="cancel-opening:next")
-    c.ok("a next Toggle begins: the slot was freed", rc == 0 and out.startswith("Toggled.Began."), (out, err))
-    if out.startswith("Toggled.Began."):
+    rc, out, err = rig.listener("Begin", label="cancel-opening:next")
+    c.ok("a next Begin begins: the slot was freed", rc == 0 and out.startswith("Begun.Began."), (out, err))
+    if out.startswith("Begun.Began."):
         rig.listener("Cancel", label="cancel-opening:next-cancel")
 
 
@@ -1757,8 +1757,8 @@ def s_streaming_crash_recovery(rig, c):
     """Open after a recording crash replays repaired Opus through the streaming backend."""
     stack(rig, config=R.config_datom(live=True))
     rig.set_realtime_plan("normal", ["recovered streaming audio"])
-    rc,out,err=rig.listener("Toggle",label="stream-recovery:start")
-    if not out.startswith("Toggled.Began."):
+    rc,out,err=rig.listener("Begin",label="stream-recovery:start")
+    if not out.startswith("Begun.Began."):
         c.ok("stream recovery recording starts",False,(out,err)); return
     jid=out.rsplit(".",1)[1]; wav=make_wav(rig,"stream-recovery.wav",[12]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True); time.sleep(3)
     before=len([x for x in rig.realtime_log() if x.get("event")=="audio"])
@@ -1778,10 +1778,10 @@ def s_audio_source_lost(rig, c):
     """The private audio server dies in the middle of a capture. The job leaves Recording on its own, no
     Cancel needed; the Nexus notifies that the recording was interrupted, in the rig's microphone-lost
     words; the audio recorded before the loss is transcribed and delivered once (the fixture transcribes
-    what it receives); and once the private graph is started again the next Toggle begins a new job."""
+    what it receives); and once the private graph is started again the next Begin begins a new job."""
     stack(rig)
-    rc, out, err = rig.listener("Toggle", label="loss:start")
-    if not c.ok("the recording begins", rc == 0 and out.startswith("Toggled.Began."), (rc, out, err)):
+    rc, out, err = rig.listener("Begin", label="loss:start")
+    if not c.ok("the recording begins", rc == 0 and out.startswith("Begun.Began."), (rc, out, err)):
         return
     jid = out.rsplit(".", 1)[1]
     c.ok("the capture connected to the private source", A.await_capture(R.PA, timeout=10))
@@ -1797,7 +1797,7 @@ def s_audio_source_lost(rig, c):
     t_lost = time.time()
     killed = A.kill_server(R.PA)
     c.ok("the private graph's pipewire-pulse and pipewire were killed mid-capture", len(killed) >= 2, killed)
-    # The job leaves Recording by itself: Jobs is the judge, polled; no Cancel and no second Toggle is sent.
+    # The job leaves Recording by itself: Jobs is the judge, polled; no Cancel and no End is sent.
     state, left_after, calls = "Recording", None, []
     while time.time() < t_lost + 3 * LOSS_SECONDS:
         rc, out, err = rig.listener("Jobs", label="loss:jobs")
@@ -1839,8 +1839,8 @@ def s_audio_source_lost(rig, c):
     # The graph is started again: nothing in the Nexus is waiting for the lost server.
     rig.start_pulse()
     r = record(rig, "after-loss", [7], label="after-loss")
-    c.ok("the next Toggle begins a new job, and the second ends it",
-         "error" not in r and r["job"] != jid and r["end"] == "Toggled.Ended." + r["job"], r)
+    c.ok("the next Begin begins a new job, and End ends it",
+         "error" not in r and r["job"] != jid and r["end"] == "Ended.Ended." + r["job"], r)
     if "error" in r:
         return
     st = wait_job_gone_or_failed(rig, r["job"], timeout=40)
@@ -2025,6 +2025,91 @@ def s_create_refuses_unfillable_wording(rig, c):
     c.ok("no store was made", not made, made)
 
 
+
+def s_begin_while_recording_and_end_when_idle(rig, c):
+    """Begin while a job records answers Begun.Unchanged and changes nothing; End with nothing recording
+    answers Ended.Unchanged; the recording goes on and End ends it."""
+    stack(rig)
+    rc, out, err = rig.listener("End", label="end-idle")
+    c.ok("End with nothing recording answers Ended.Unchanged", rc == 0 and out == "Ended.Unchanged", (rc, out, err))
+    before, _ = jobs_map(rig)
+    c.ok("End with nothing recording leaves no job behind", before == {}, before)
+    rc, out, err = rig.listener("Begin", label="begin-first")
+    if not c.ok("the first Begin begins a job", rc == 0 and out.startswith("Begun.Began."), (rc, out, err)):
+        return
+    jid = out.rsplit(".", 1)[1]
+    if not A.await_capture(R.PA, timeout=10):
+        c.ok("production capture connected to the private source", False)
+        return
+    time.sleep(0.35)
+    rc, out, err = rig.listener("Begin", label="begin-second")
+    c.ok("Begin while recording answers Begun.Unchanged", rc == 0 and out == "Begun.Unchanged", (rc, out, err))
+    rc, out, err = rig.listener("BeginCustom.{ Some.Copied Some.[ fixture ] }", label="begin-custom-second")
+    c.ok("BeginCustom while recording answers CustomBegun.Unchanged", rc == 0 and out == "CustomBegun.Unchanged", (rc, out, err))
+    during, _ = jobs_map(rig)
+    c.ok("the refused Begins started no job: the first job alone is Recording", during == {jid: "Recording"}, during)
+    wav = make_wav(rig, "utt-begin-twice.wav", [3, 7])
+    player = A.play_cmd(R.PA, wav, background=True, loops=1)
+    try:
+        player.wait(timeout=max(10.0, 3.0 * wav_seconds(wav)))
+    except subprocess.TimeoutExpired:
+        player.kill()
+        player.wait()
+    rc, out, err = rig.listener("End", label="end-first")
+    c.ok("End ends the recording that went on, the first job", rc == 0 and out == "Ended.Ended." + jid, (rc, out, err))
+    st = wait_job_gone_or_failed(rig, jid)
+    c.ok("the job is heard and delivered once", st == "gone" and len(desk_received(rig, "paste")) == 1,
+         (st, len(desk_received(rig, "paste"))))
+    kept = opus_check(kept_audio(jid))
+    c.ok("the kept audio holds both utterances: the second Begin did not restart the recording",
+         kept.get("opusinfo_rc") == 0 and kept.get("ids") == [3, 7], kept.get("ids"))
+    rc, out, err = rig.listener("End", label="end-after")
+    c.ok("End after the job ended answers Ended.Unchanged", rc == 0 and out == "Ended.Unchanged", (rc, out, err))
+
+
+def s_levels_stream(rig, c):
+    """Levels during a recording with sound playing: Level.Opened.<n>, then Level.Changed.<n> frames, some
+    above zero, none above 1000."""
+    stack(rig)
+    rc, out, err = rig.listener("Begin", label="levels:start")
+    if not c.ok("the recording begins", rc == 0 and out.startswith("Begun.Began."), (rc, out, err)):
+        return
+    jid = out.rsplit(".", 1)[1]
+    if not A.await_capture(R.PA, timeout=10):
+        c.ok("production capture connected to the private source", False)
+        return
+    outfile = R.RUN + "/levels.txt"
+    levels = rig.stream("Levels", outfile)
+    time.sleep(0.35)
+    wav = make_wav(rig, "utt-levels.wav", [3, 7, 12])
+    player = A.play_cmd(R.PA, wav, background=True, loops=1)
+    try:
+        player.wait(timeout=max(10.0, 3.0 * wav_seconds(wav)))
+    except subprocess.TimeoutExpired:
+        player.kill()
+        player.wait()
+    time.sleep(0.5)
+    levels.kill()
+    levels.wait()
+    rc, out, err = rig.listener("End", label="levels:end")
+    c.ok("End ends the recording", rc == 0 and out == "Ended.Ended." + jid, (rc, out, err))
+    frames = subscription_frames(outfile)
+    values = []
+    for frame in frames:
+        m = re.fullmatch(r"Level\.(Opened|Changed)\.(\d+)", frame)
+        if m:
+            values.append((m.group(1), int(m.group(2))))
+    c.note("level frames", {"count": len(frames), "frames": frames[:40]}, grade="observation")
+    c.ok("every frame is a Level.Opened.<n> or Level.Changed.<n> line", len(values) == len(frames) and frames != [], frames[:10])
+    c.ok("the first frame is Level.Opened.<n>", bool(values) and values[0][0] == "Opened", frames[:3])
+    changed = [n for kind, n in values if kind == "Changed"]
+    c.ok("at least a few Level.Changed frames arrive while the capture runs", len(changed) >= 3, len(changed))
+    c.ok("some Level.Changed is above zero while sound plays", any(n > 0 for n in changed), changed[:40])
+    c.ok("no Level is above 1000", all(0 <= n <= 1000 for _, n in values), max([n for _, n in values] or [0]))
+    st = wait_job_gone_or_failed(rig, jid)
+    c.ok("the job is heard and delivered", st == "gone", st)
+
+
 SCENARIOS = {
     "desktop_deadline": s_desktop_deadline,
     "live_capture_artifacts": lambda r, c: s_live_capture_artifacts(r, c),
@@ -2082,6 +2167,8 @@ SCENARIOS = {
     "restart_settles_paste_nexus": lambda r, c: s_settled_paste_never_replayed(r, c, "nexus"),
     "restart_settles_paste_translator": lambda r, c: s_settled_paste_never_replayed(r, c, "translator"),
     "recall_after_unanswered_paste": lambda r, c: s_recall_after_unanswered_paste(r, c),
+    "begin_while_recording_end_when_idle": lambda r, c: s_begin_while_recording_and_end_when_idle(r, c),
+    "levels_stream": lambda r, c: s_levels_stream(r, c),
     "restart_drains_later_jobs": lambda r, c: s_restart_drains_later_jobs(r, c),
 }
 

@@ -5,14 +5,14 @@ in a child process under a file-size limit or a strace fault are `tests/kernel_r
 binary of its own so that no store test reopens a store beside a spawning thread) and runtime
 scenarios that run the built Listener binaries end to end (`runtime/`).
 
-Version 0.3.4 repins to Listener 1.3.6 (366a470), which arms the withdrawal watch and looks for the live stream before any of a Listen's work, and runs the whole rig against it; it adds no scenario. Version 0.3.3 tested Listener 1.3.5: it added the direct-emission case `missing_directory` (in `emission_sessions`): a Listen whose live stream and whole directory are absent must be answered `LiveAudioUnreadable` within a second with no provider connection (Listener 1.3.4 answered `StreamStalled` after the stall, with one connection open). Version 0.3.2 tested Listener 1.3.4: it added `cancel_opening_long_chunk`, the control of `cancel_while_opening` (0.3.1) with a 10-second streaming chunk. Version 0.3.0 and 0.3.1 tested Listener 1.3.3, the j820 line (the words as data, Matrix format 2) merged with
+Version 0.4.0 tests the Listener proposal 2.2.0: `Begin` and `End` in place of `Toggle`, Memory's `Admit` and `Seal` in place of `Turn`, the `Levels` stream, the `LevelInterval` of the recording settings and store format 3. Its runtime scenarios press `Begin` then `End`, and two are new: `begin_while_recording_end_when_idle` and `levels_stream`. Version 0.3.4 repins to Listener 1.3.6 (366a470), which arms the withdrawal watch and looks for the live stream before any of a Listen's work, and runs the whole rig against it; it adds no scenario. Version 0.3.3 tested Listener 1.3.5: it added the direct-emission case `missing_directory` (in `emission_sessions`): a Listen whose live stream and whole directory are absent must be answered `LiveAudioUnreadable` within a second with no provider connection (Listener 1.3.4 answered `StreamStalled` after the stall, with one connection open). Version 0.3.2 tested Listener 1.3.4: it added `cancel_opening_long_chunk`, the control of `cancel_while_opening` (0.3.1) with a 10-second streaming chunk. Version 0.3.0 and 0.3.1 tested Listener 1.3.3, the j820 line (the words as data, Matrix format 2) merged with
 the m83j line (the greeting cohort). Its configuration and the rig's carry a full `Wording` as their
 last field, and the rig has words of its own: every phrase begins `rig:` and names itself, so a
 notification is matched to the one phrase that made it. New scenarios cover the words (a Set round
 trip, words changed while running, a typed failure rendered with its configured phrase, a phrase with
 a slot its context cannot fill refused as InvalidValue on Set and on Create), the loss of the audio
 server mid-capture (the job leaves Recording on its own, is heard and delivered once, and the next
-Toggle begins a new job), and a pair stopped while it waits for a delayed Translator (the waiting job
+Begin begins a new job), and a pair stopped while it waits for a delayed Translator (the waiting job
 is delivered on the next start, not skipped as Kept). `desktop_deadline` now has the gated program
 fork a grandchild and asserts the deadline ends the whole process group; `cancel_disconnects_live`
 asserts no audio reaches the realtime service after the Cancel reply; the recovery scenario judges the
