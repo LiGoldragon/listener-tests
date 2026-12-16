@@ -217,6 +217,29 @@ def expected_text(ids):
     return "utterance " + " ".join(str(i) for i in ids)
 
 
+def squashed(text):
+    """A datom the client printed, its whitespace (and the line breaks of a long one) made single spaces."""
+    return " ".join(text.split())
+
+
+def transcribed(text, handing="Copied"):
+    """What Retranscribe answers when its job is heard and handed (Listener 1.5.0)."""
+    return "Retranscribed.Transcribed.{ «%s» %s }" % (text, handing)
+
+
+def untranscribed(*tries):
+    """What Retranscribe answers when every backend failed: each try as `{ <backend> Failure.<arm> }`.
+    With no try at all (no backend was left to try) the vector is empty."""
+    if not tries:
+        return "Retranscribed.Untranscribed.[]"
+    return "Retranscribed.Untranscribed.[ %s ]" % " ".join("{ %s Failure.%s }" % t for t in tries)
+
+
+def answered(out, expected):
+    """The client's answer is the expected datom, whitespace aside (an empty vector may print as `[ ]`)."""
+    return squashed(out).replace("[ ]", "[]") == expected
+
+
 # ---------------------------------------------------------------- scenarios
 
 def s_private_source_guard(rig, c):
@@ -473,10 +496,15 @@ def s_failure(rig, c):
     c.ok("F2 audio remains kept and decodable after exhaustion", kept.get("exists") and kept.get("ids") == [7], kept.get("ids"))
     rig.set_http_plan()
     rc, out, err = rig.listener("Retranscribe." + f2["job"], label="retranscribe-f2")
-    c.ok("F2 retranscription is accepted", out == "Retranscribing." + f2["job"], out)
+    c.ok("F2 Retranscribe answers once the job settles, with its text and how it was handed",
+         answered(out, transcribed(expected_text([7]))), out)
     st = wait_job_gone_or_failed(rig, f2["job"])
     c.ok("F2 retranscription delivers the text", st == "gone", st)
-    c.ok("F2 desk receives retranscribed text", [d["text"] for d in desk_received(rig, "paste")][-1:] == [expected_text([7])])
+    c.ok("F2 desk receives the retranscribed text on the copy program, and the paste program is not run for it",
+         [d["text"] for d in desk_received(rig, "copy")] == [expected_text([7])]
+         and [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])],
+         {"copy": [d["text"] for d in desk_received(rig, "copy")],
+          "paste": [d["text"] for d in desk_received(rig, "paste")]})
     # F3: the first walk was selected at Began, even for a file-only backend.
     # A later Retranscribe resolves the same names against the new configuration.
     attempts_before = len(wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0]))
@@ -495,7 +523,7 @@ def s_failure(rig, c):
          [d["text"] for d in desk_received(rig, "paste")][-1:] == [expected_text([12])], st)
     requests_before = len(arrivals(rig))
     _, reply, _ = rig.listener("Retranscribe." + z_id, label="f3-zero-candidates")
-    c.ok("F3 retained audio is requeued", reply == "Retranscribing." + z_id, reply)
+    c.ok("F3 retained audio is requeued, and Retranscribe answers that no backend tried", answered(reply, untranscribed()), reply)
     st = wait_job_gone_or_failed(rig, z_id)
     c.ok("F3 new walk with zero candidates ends Failed", st == "Failed", st)
     c.ok("F3 no HTTP request was made by the zero-candidate walk",
@@ -881,9 +909,13 @@ def s_cancel_and_capture_failure(rig, c):
     c.ok("cancelled job keeps its audio, decodable", k.get("opusinfo_rc") == 0 and k.get("ids") == [7], k.get("ids"))
     c.ok("cancel skips hearing (no request for the job)", not any(h.get("heard_ids") == [7] for h in rig.http_log()))
     rc, out, err = rig.listener("Retranscribe." + jid, label="retranscribe-cancelled")
-    c.ok("a cancelled job can be retranscribed from its kept audio", out == "Retranscribing." + jid, out)
+    c.ok("a cancelled job can be retranscribed from its kept audio, and the answer is its text",
+         answered(out, transcribed(expected_text([7]))), out)
     st = wait_job_gone_or_failed(rig, jid)
     c.ok("retranscription delivers the cancelled job", st == "gone", st)
+    c.ok("the cancelled job's text reached the copy program, not the paste program",
+         [d["text"] for d in desk_received(rig, "copy")] == [expected_text([7])] and not desk_received(rig, "paste"),
+         rig.desk_log())
     rc, out, err = rig.listener("Cancel", label="cancel-nothing")
     c.ok("Cancel with nothing recording is refused", out == "Refused.NothingRecording", out)
     rc, out, err = rig.listener("Retranscribe.zzzz", label="retranscribe-unknown")
@@ -911,7 +943,8 @@ def s_retention(rig, c, which):
     else:
         c.ok("text retention expired: the old job's text is no longer recallable", out == "Refused.NothingKept", out)
         c.ok("audio retention forever: the old job's audio is kept", os.path.exists(kept_audio(a["job"])))
-        c.ok("retranscription uses the kept audio", out2 == "Retranscribing." + a["job"], out2)
+        c.ok("retranscription uses the kept audio, and the answer is its text",
+             answered(out2, transcribed(expected_text([3]))), out2)
         st = wait_job_gone_or_failed(rig, a["job"])
         c.ok("the retranscribed text is delivered", st == "gone", st)
     rig.listener("Cancel", label="close-open-b")
@@ -2110,6 +2143,158 @@ def s_levels_stream(rig, c):
     c.ok("the job is heard and delivered", st == "gone", st)
 
 
+def s_retranscribe_copies_only(rig, c):
+    """Listener 1.5.0: a retranscription is handed by its own delivery (the rig's is Copied) whatever the first
+    dictation was handed by (Pasted). A job delivered by paste is retranscribed: Retranscribe answers when the job
+    settles, `Retranscribed.Transcribed.{ «text» Copied }`, the text reaches the copy program, the paste program
+    is not run for it, and the job ends Delivered. Set.RetranscriptionDelivery then changes what the next one is
+    handed by."""
+    stack(rig)
+    outfile = R.RUN + "/subscription.txt"
+    sub = rig.subscribe(outfile)
+    time.sleep(1.0)
+    a = record(rig, "rc-first", [3], label="rc-first")
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("the first dictation is delivered by paste, as configured",
+         st == "gone" and [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])]
+         and not desk_received(rig, "copy"), {"state": st, "desk": rig.desk_log()})
+    rc, out, err = rig.listener("Retranscribe." + a["job"], label="retranscribe-copy")
+    c.ok("Retranscribe answers its text and that it was Copied", rc == 0 and answered(out, transcribed(expected_text([3]))),
+         (rc, out, err))
+    c.ok("the text reached the copy program once",
+         [d["text"] for d in desk_received(rig, "copy")] == [expected_text([3])], desk_received(rig, "copy"))
+    c.ok("the paste program was not run for the retranscription", len(desk_received(rig, "paste")) == 1,
+         desk_received(rig, "paste"))
+    c.ok("the retranscription made a second request to the backend, on the kept audio",
+         len(arrivals(rig, "openai")) == 2, arrivals(rig, "openai"))
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("the job leaves Jobs: it ended Delivered", st == "gone", st)
+    time.sleep(1.0)
+    lines = subscription_frames(outfile)
+    changes = [x for x in lines if a["job"] in x]
+    delivered = [i for i, x in enumerate(changes) if "Delivered" in x]
+    c.note("the job's frames", changes, grade="observation")
+    c.ok("the subscriber saw the job Transcribing again after its first Delivered, and Delivered once more",
+         len(delivered) >= 2 and any("Transcribing" in x for x in changes[delivered[0] + 1:delivered[-1]]), changes)
+    c.ok("the copy notice was shown for the retranscription",
+         len(wait_notify(rig, R.RIG_WORDING["notices"]["TextCopied"][0][0])) == 1, rig.notify_log())
+    rc, out, err = rig.listener("RecallJob." + a["job"], label="recall-after-copy")
+    c.ok("the text stays recallable", out.startswith("JobRecalled.") and "utterance 3" in out, out)
+    # The retranscription delivery is a setting of its own; Delivery is untouched by it.
+    rc, out, err = rig.meta("Configure.RetranscriptionDelivery.Pasted", label="set-retranscription-delivery")
+    c.note("Configure.RetranscriptionDelivery.Pasted", (rc, out, err), grade="observation")
+    rc, out, err = rig.meta("Configuration", label="configuration")
+    c.ok("Configuration reads the retranscription delivery back, beside the unchanged delivery",
+         rc == 0 and re.search(r"\] Pasted Pasted AsRecorded", squashed(out)), squashed(out)[:300])
+    copies_before = len(desk_received(rig, "copy"))  # the first retranscription and the explicit RecallJob
+    rc, out, err = rig.listener("Retranscribe." + a["job"], label="retranscribe-paste")
+    c.ok("with RetranscriptionDelivery Pasted the retranscription is pasted and the answer says Pasted",
+         answered(out, transcribed(expected_text([3]), "Pasted")), out)
+    c.ok("the paste program received it, and the copy program received no more",
+         [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])] * 2
+         and len(desk_received(rig, "copy")) == copies_before, rig.desk_log())
+    sub.kill()
+
+
+def s_nothing_heard(rig, c):
+    """Listener 1.5.0: a backend that answers with no words has failed its try, `Failure.NothingHeard`: a fresh
+    dictation ends Failed with nothing delivered, and Retranscribe of that job answers each backend's failure."""
+    stack(rig)
+    rig.set_http_plan(openai=[{"do": "empty"}])
+    a = record(rig, "nh-first", [3], label="nh-first")
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("a backend that answered with no words leaves the job Failed", st == "Failed", st)
+    c.ok("one request reached the backend, and its reply was an empty text",
+         len(replies(rig)) == 1 and replies(rig)[0].get("text") == "" and replies(rig)[0].get("status") == 200,
+         replies(rig))
+    failed = wait_notify(rig, R.RIG_WORDING["notices"]["BackendFailed"][0][0])
+    c.ok("the failed try is notified with the configured nothing-heard phrase",
+         [n.get("body") for n in failed] == ["rig: backend fixture failed: rig: NothingHeard"],
+         [n.get("body") for n in failed])
+    c.ok("with no backend left, exhaustion is notified",
+         len(wait_notify(rig, R.RIG_WORDING["notices"]["Exhausted"][0][0])) == 1, rig.notify_log())
+    time.sleep(1.0)
+    c.ok("nothing was pasted and nothing was copied", not desk_received(rig), rig.desk_log())
+    kept = opus_check(kept_audio(a["job"]))
+    c.ok("the audio stays kept for a retranscription", kept.get("exists") and kept.get("ids") == [3], kept.get("ids"))
+    rig.set_http_plan(openai=[{"do": "empty"}])
+    rc, out, err = rig.listener("Retranscribe." + a["job"], label="retranscribe-empty")
+    c.ok("Retranscribe answers Untranscribed with the backend's NothingHeard",
+         rc == 0 and answered(out, untranscribed(("fixture", "NothingHeard"))), (rc, out, err))
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("the retranscribed job is Failed again, with nothing delivered",
+         st == "Failed" and not desk_received(rig), {"state": st, "desk": rig.desk_log()})
+    # The same job, once the service hears words, is delivered by the retranscription delivery.
+    rig.set_http_plan()
+    rc, out, err = rig.listener("Retranscribe." + a["job"], label="retranscribe-heard")
+    c.ok("a later retranscription that hears words answers Transcribed",
+         answered(out, transcribed(expected_text([3]))), out)
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("and delivers it on the copy program alone",
+         st == "gone" and [d["text"] for d in desk_received(rig, "copy")] == [expected_text([3])]
+         and not desk_received(rig, "paste"), {"state": st, "desk": rig.desk_log()})
+
+
+# The service answers a retranscription this long after it was asked, past the admission deadline of the
+# rig's launch (FRAME_DEADLINE_MILLISECONDS, 70 s): what the client then sees is what the scenario reports.
+SLOW_RETRANSCRIPTION_MS = R.FRAME_DEADLINE_MILLISECONDS + 10000
+
+
+def s_slow_retranscription(rig, c):
+    """Retranscribe waits for its job to settle. The fixture backend answers the retranscription only after a
+    delay beyond the rig's admission deadline (the frame deadline of the pair launcher), and the scenario
+    records whether the answer still arrives, when, and what the client printed. The checks are the facts that
+    hold either way: the Listener stays responsive while it waits, the backend is asked once, the job ends
+    delivered by copy alone, and the client returns."""
+    stack(rig)
+    # The backend's own timeout must outlast the delay, or the try fails by that and not by the admission.
+    timeout = 2 * SLOW_RETRANSCRIPTION_MS // 1000
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en "
+             "«Transcribe all words exactly as heard.» %d }" % (R.OPENAI_PORT, timeout), label="slow-backend")
+    a = record(rig, "slow-first", [3], label="slow-first")
+    st = wait_job_gone_or_failed(rig, a["job"])
+    c.ok("the first dictation is delivered", st == "gone", st)
+    rig.set_http_plan(openai=[{"do": "delay", "ms": SLOW_RETRANSCRIPTION_MS, "then": {"do": "ok"}}])
+    outfile = R.RUN + "/slow-retranscribe.out"
+    started = time.time()
+    with open(outfile, "wb") as out_file:
+        client = subprocess.Popen([os.path.join(R.BIN, "listener"), "Retranscribe." + a["job"]], env=R.clean_env(),
+                                  stdout=out_file, stderr=subprocess.STDOUT)
+    mid = None
+    while client.poll() is None and time.time() - started < SLOW_RETRANSCRIPTION_MS / 1000.0 / 2:
+        time.sleep(0.5)
+    if client.poll() is None:
+        m, mid = jobs_map(rig)
+        mid = m.get(a["job"])
+    c.ok("while the retranscription waits for the backend the Listener still answers, and the job is Transcribing",
+         mid == "Transcribing", mid)
+    try:
+        client.wait(timeout=2 * SLOW_RETRANSCRIPTION_MS / 1000.0)
+        timed_out = False
+    except subprocess.TimeoutExpired:
+        client.kill()
+        client.wait()
+        timed_out = True
+    seconds = round(time.time() - started, 1)
+    printed = squashed(open(outfile, "rb").read().decode("utf-8", "replace"))
+    rig.receipt(event="client", binary="listener", argv=["Retranscribe." + a["job"]], rc=client.returncode,
+                out=printed, seconds=seconds, label="slow-retranscribe")
+    outcome = ("answered after %.1f s: %s" % (seconds, printed)) if answered(printed, transcribed(expected_text([3]))) \
+        else ("ended after %.1f s with exit %s: %s" % (seconds, client.returncode, printed))
+    c.note("what the client saw of the slow Retranscribe (admission deadline %d ms, backend delay %d ms)"
+           % (R.FRAME_DEADLINE_MILLISECONDS, SLOW_RETRANSCRIPTION_MS), outcome, grade="observation")
+    c.ok("the client returned and did not hang", not timed_out, outcome)
+    st = wait_job_gone_or_failed(rig, a["job"], timeout=GATE_WAIT + 10)
+    c.ok("whatever the client saw, the job ends Delivered by copy alone, once",
+         st == "gone" and [d["text"] for d in desk_received(rig, "copy")] == [expected_text([3])]
+         and len(desk_received(rig, "paste")) == 1, {"state": st, "desk": rig.desk_log()})
+    c.ok("the backend was asked once for the retranscription", len(arrivals(rig, "openai")) == 2,
+         arrivals(rig, "openai"))
+    c.ok("no try failed on the way: no failed-try or exhaustion notice was shown",
+         not [n for n in rig.notify_log() if R.RIG_WORDING["notices"]["BackendFailed"][0][0] in json.dumps(n)
+              or R.RIG_WORDING["notices"]["Exhausted"][0][0] in json.dumps(n)], rig.notify_log())
+
+
 SCENARIOS = {
     "desktop_deadline": s_desktop_deadline,
     "live_capture_artifacts": lambda r, c: s_live_capture_artifacts(r, c),
@@ -2169,6 +2354,9 @@ SCENARIOS = {
     "recall_after_unanswered_paste": lambda r, c: s_recall_after_unanswered_paste(r, c),
     "begin_while_recording_end_when_idle": lambda r, c: s_begin_while_recording_and_end_when_idle(r, c),
     "levels_stream": lambda r, c: s_levels_stream(r, c),
+    "retranscribe_copies_only": lambda r, c: s_retranscribe_copies_only(r, c),
+    "nothing_heard": lambda r, c: s_nothing_heard(r, c),
+    "slow_retranscription": lambda r, c: s_slow_retranscription(r, c),
     "restart_drains_later_jobs": lambda r, c: s_restart_drains_later_jobs(r, c),
 }
 

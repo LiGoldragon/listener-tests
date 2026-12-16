@@ -619,6 +619,7 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
     struct Fixture {
         id: JobId,
         text: Text,
+        retranscription: signal_listener::Retranscription,
         jobs: Publisher<Jobs, JobChange>,
         levels: Publisher<Loudness, Level>,
     }
@@ -644,8 +645,11 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
         fn recall_job(&self, _: &JobId) -> Result<Text, signal_listener::Output> {
             Ok(self.text.clone())
         }
-        fn retranscribe(&self, _: &JobId) -> Result<JobId, signal_listener::Output> {
-            Ok(self.id.clone())
+        fn retranscribe(
+            &self,
+            _: &JobId,
+        ) -> Result<signal_listener::Retranscription, signal_listener::Output> {
+            Ok(self.retranscription.clone())
         }
         fn jobs(&self) -> Result<Vec<JobState>, signal_listener::Output> {
             Ok(Vec::new())
@@ -679,6 +683,12 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
     let fixture = Fixture {
         id: JobId("paired".into()),
         text: Text("paired-text".into()),
+        retranscription: signal_listener::Retranscription::Transcribed(
+            signal_listener::Transcribed_Data {
+                text: Text("retranscribed".into()),
+                handing: Handing::Copied,
+            },
+        ),
         jobs: Publisher::create(Jobs(Vec::new()), Capacity(2)).unwrap(),
         levels: Publisher::create(Loudness(Level(0)), Capacity(2)).unwrap(),
     };
@@ -712,7 +722,7 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
         },
         Scenario {
             input: Input::Retranscribe(fixture.id.clone()),
-            expected: Output::Retranscribing(fixture.id.clone()),
+            expected: Output::Retranscribed(fixture.retranscription.clone()),
         },
         Scenario {
             input: Input::Jobs,
@@ -729,6 +739,30 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
         };
         assert_eq!(output, scenario.expected);
     }
+    // The other outcome of a Retranscribe: every backend failed, one of them hearing nothing.
+    let untranscribed = Fixture {
+        id: fixture.id.clone(),
+        text: fixture.text.clone(),
+        retranscription: signal_listener::Retranscription::Untranscribed(vec![Try {
+            backend_name: name("speech"),
+            failing: Failing::Failure(Failure::NothingHeard),
+        }]),
+        jobs: Publisher::create(Jobs(Vec::new()), Capacity(2)).unwrap(),
+        levels: Publisher::create(Loudness(Level(0)), Capacity(2)).unwrap(),
+    };
+    let Answer::Once(output) = Input::Retranscribe(fixture.id.clone()).answer(&untranscribed)
+    else {
+        panic!("one-shot input yielded a stream")
+    };
+    assert_eq!(
+        output,
+        Output::Retranscribed(untranscribed.retranscription.clone())
+    );
+    let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&output).unwrap();
+    assert_eq!(
+        rkyv::from_bytes::<Output, rkyv::rancor::Error>(&bytes).unwrap(),
+        output
+    );
     let Answer::Subscribed(mut stream) = Input::Subscribe.answer(&fixture) else {
         panic!("Subscribe yielded a one-shot result")
     };
@@ -1039,10 +1073,11 @@ fn last_answers_the_newest_retained_text_and_nothing_kept_once_none_remains() {
         "retaken"
     );
     assert_eq!(finish(&memory, "retaken"), Next::Nothing);
+    // The retaken job was handed by the retranscription delivery of the configuration (Copied).
     let retaken = Output::Lasting(Lasting::Ready(ready(
         "retaken",
         "second take",
-        Delivery::Kept,
+        Delivery::Copied,
     )));
     assert_eq!(observe(&memory, Input::Last, 600), retaken);
     apply(&memory, Set::TextKept(Retention::Days(Days(1))));
@@ -2830,6 +2865,124 @@ fn requeue_refuses_in_progress_jobs_with_their_state_and_answers_terminal_jobs_b
     assert_eq!(finish(&memory, "waiting"), Next::Nothing);
 }
 
+// Listener 1.5.0: a retranscription is handed by its own delivery. Requeue gives the job the
+// configured retranscription delivery, not the delivery it was first made with, and the job is
+// handed by it when it is heard again. Catches a Requeue that leaves the job's first delivery
+// (a retranscription pasted when the clipboard alone was configured), a delivery given to a job
+// that was refused, and a first dictation that takes the retranscription delivery.
+#[test]
+fn requeue_gives_a_delivered_job_the_retranscription_delivery() {
+    fn delivery_of(memory: &listener_memory::Memory, id: &str) -> Delivery {
+        memory
+            .inspect()
+            .unwrap()
+            .job_vector
+            .into_iter()
+            .find(|job| job.job_id.0 == id)
+            .unwrap()
+            .delivery
+    }
+    let directory = TempDir::new().unwrap();
+    let configured = Configuration {
+        delivery: Delivery::Pasted,
+        retranscription_delivery: RetranscriptionDelivery(Delivery::Copied),
+        ..configuration(Sequence::AsReady)
+    };
+    let memory = definition(&directory).create(configured).unwrap();
+    capture(&memory, "spoken", 1, "first take");
+    assert_eq!(delivery_of(&memory, "spoken"), Delivery::Pasted);
+    assert_eq!(
+        execute(&memory, Input::Requeue(JobId("spoken".into())), 2, None).output,
+        Output::Requeueing(Requeueing::Requeued(JobId("spoken".into())))
+    );
+    assert_eq!(delivery_of(&memory, "spoken"), Delivery::Copied);
+    let Next::Deliverable(deliverable) = heard(&memory, "spoken", "second take") else {
+        panic!("deliverable expected")
+    };
+    assert_eq!(
+        deliverable,
+        ready("spoken", "second take", Delivery::Copied)
+    );
+    assert_eq!(finish(&memory, "spoken"), Next::Nothing);
+    // A job refused as InProgress is left as it was, and a new dictation keeps `Delivery`.
+    start(&memory, "later", 3);
+    assert_eq!(delivery_of(&memory, "later"), Delivery::Pasted);
+    assert!(matches!(
+        observe(&memory, Input::Requeue(JobId("later".into())), 4),
+        Output::Requeueing(Requeueing::InProgress(_))
+    ));
+    assert_eq!(delivery_of(&memory, "later"), Delivery::Pasted);
+    drop(memory);
+    assert_eq!(delivery_of(&reopen(&directory), "spoken"), Delivery::Copied);
+}
+
+// Listener 1.5.0: `Set::RetranscriptionDelivery` changes only the retranscription delivery, in
+// the configuration and in what the next Requeue gives, and the Set is answered as applied.
+// Catches a Set that changes `Delivery` instead, a Requeue that reads the delivery as it was at
+// start, and a setting lost across a reopen.
+#[test]
+fn set_retranscription_delivery_changes_what_requeue_gives() {
+    fn delivery_of(memory: &listener_memory::Memory, id: &str) -> Delivery {
+        memory
+            .inspect()
+            .unwrap()
+            .job_vector
+            .into_iter()
+            .find(|job| job.job_id.0 == id)
+            .unwrap()
+            .delivery
+    }
+    let directory = TempDir::new().unwrap();
+    let memory = create(&directory, Sequence::AsReady);
+    capture(&memory, "spoken", 1, "first take");
+    let before = memory.inspect().unwrap().configuration;
+    assert_eq!(
+        before.retranscription_delivery,
+        RetranscriptionDelivery(Delivery::Copied)
+    );
+    assert_eq!(
+        execute(
+            &memory,
+            Input::Apply(Set::RetranscriptionDelivery(Delivery::Pasted)),
+            2,
+            None
+        )
+        .output,
+        Output::Applying(Applying::Applied(Set::RetranscriptionDelivery(
+            Delivery::Pasted
+        )))
+    );
+    let after = memory.inspect().unwrap().configuration;
+    assert_eq!(
+        after.retranscription_delivery,
+        RetranscriptionDelivery(Delivery::Pasted)
+    );
+    assert_eq!(
+        after,
+        Configuration {
+            retranscription_delivery: RetranscriptionDelivery(Delivery::Pasted),
+            ..before
+        }
+    );
+    execute(&memory, Input::Requeue(JobId("spoken".into())), 3, None);
+    assert_eq!(delivery_of(&memory, "spoken"), Delivery::Pasted);
+    assert_eq!(ready_id(heard(&memory, "spoken", "again")), "spoken");
+    assert_eq!(finish(&memory, "spoken"), Next::Nothing);
+    apply(&memory, Set::RetranscriptionDelivery(Delivery::Kept));
+    drop(memory);
+    let reopened = reopen(&directory);
+    assert_eq!(
+        reopened
+            .inspect()
+            .unwrap()
+            .configuration
+            .retranscription_delivery,
+        RetranscriptionDelivery(Delivery::Kept)
+    );
+    execute(&reopened, Input::Requeue(JobId("spoken".into())), 4, None);
+    assert_eq!(delivery_of(&reopened, "spoken"), Delivery::Kept);
+}
+
 // RC4 priority: a job both in progress and without audio answers InProgress. No public
 // operation reaches that state, so the record is written into the Matrix store by hand and
 // opened. Catches the pre-repair order, which answered NoAudio before testing state.
@@ -2908,7 +3061,10 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
                 signal_listener::NoSuchJob(job_id.clone()),
             )))
         }
-        fn retranscribe(&self, _: &JobId) -> Result<JobId, signal_listener::Output> {
+        fn retranscribe(
+            &self,
+            _: &JobId,
+        ) -> Result<signal_listener::Retranscription, signal_listener::Output> {
             Err(signal_listener::Output::Refused(Refused_Data::InProgress(
                 self.progress.clone(),
             )))
@@ -3122,7 +3278,8 @@ fn pending_lists_every_retained_job_but_delivered_ones_across_transitions_and_re
     heard(&memory, "delivered", "spoken again");
     assert_eq!(
         finish(&memory, "waiting"),
-        Next::Deliverable(ready("delivered", "spoken again", Delivery::Kept))
+        // A requeued job is handed by the retranscription delivery (Copied).
+        Next::Deliverable(ready("delivered", "spoken again", Delivery::Copied))
     );
     assert_eq!(finish(&memory, "delivered"), Next::Nothing);
     expect(
@@ -3436,6 +3593,80 @@ fn datom_spells_level_frames_as_opened_and_changed_numbers() {
     }
 }
 
+// The Datom spelling of Listener 1.5.0's contract changes: what Retranscribe answers once its job
+// settles (the transcript and how it was handed, or each backend's failure), the new failure
+// nothing heard, and the Set of the retranscription delivery. Catches the old
+// `Retranscribing.<job>` still accepted, an answer that loses its handing, a Try that spells its
+// failure otherwise, and a Set that takes a word that is no Delivery.
+#[cfg(feature = "datom")]
+#[test]
+fn datom_spells_the_retranscription_answers_nothing_heard_and_the_delivery_set() {
+    use datom_codec::{Composing, Datomizable};
+    let transcribed =
+        signal_listener::Retranscription::Transcribed(signal_listener::Transcribed_Data {
+            text: Text("text".into()),
+            handing: Handing::Copied,
+        });
+    let untranscribed = signal_listener::Retranscription::Untranscribed(vec![Try {
+        backend_name: name("fixture"),
+        failing: Failing::Failure(Failure::NothingHeard),
+    }]);
+    for (spelled, answer) in [
+        ("Retranscribed.Transcribed.{ «text» Copied }", transcribed),
+        (
+            "Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]",
+            untranscribed,
+        ),
+    ] {
+        let output = signal_listener::Output::Retranscribed(answer);
+        assert_eq!(
+            decode::<signal_listener::Output>(spelled).unwrap(),
+            output,
+            "{spelled}"
+        );
+        let mut budget = datom_codec::Budget {
+            remaining: 1024,
+            reader: 4096_usize.try_into().unwrap(),
+            depth: 0,
+            maximum_depth: 64,
+        };
+        let datom = output.datomize(Vec::new());
+        assert_eq!(
+            signal_listener::Output::compose(&datom, &mut budget).unwrap(),
+            output
+        );
+    }
+    assert_eq!(
+        decode::<Failure>("NothingHeard").unwrap(),
+        Failure::NothingHeard
+    );
+    assert_eq!(
+        decode::<Failing>("Failure.NothingHeard").unwrap(),
+        Failing::Failure(Failure::NothingHeard)
+    );
+    assert_eq!(
+        decode::<meta_signal_listener::Input>("Configure.RetranscriptionDelivery.Copied").unwrap(),
+        meta_signal_listener::Input::Configure(Set::RetranscriptionDelivery(Delivery::Copied))
+    );
+    assert_eq!(
+        decode::<Set>("RetranscriptionDelivery.Copied").unwrap(),
+        Set::RetranscriptionDelivery(Delivery::Copied)
+    );
+    for wrong in [
+        "Retranscribing.job",
+        "Retranscribed.Transcribed.«text»",
+        "Retranscribed.Transcribed.{ «text» }",
+        "Retranscribed.Transcribed.{ «text» Nowhere }",
+        "Retranscribed.Untranscribed.{ fixture Failure.NothingHeard }",
+        "Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard.extra } ]",
+        "Retranscribed.job",
+    ] {
+        assert!(decode::<signal_listener::Output>(wrong).is_err(), "{wrong}");
+    }
+    assert!(decode::<Failure>("Nothingheard").is_err());
+    assert!(decode::<Set>("RetranscriptionDelivery.Nowhere").is_err());
+}
+
 // The InProgress invariant: Requeue refuses every job that is Recording, Transcribing or
 // Waiting with InProgress carrying its current JobState, however the job reached that state,
 // and requeues every terminal job with kept audio. Catches a Requeue that resets an in-progress
@@ -3699,6 +3930,8 @@ fn written_configuration() -> Configuration {
         }],
         order: Order(vec![BackendName("realtime".into())]),
         delivery: Delivery::Kept,
+        // What an upgraded store takes (`upgrade/retranscription-1.5.datom`).
+        retranscription_delivery: RetranscriptionDelivery(Delivery::Copied),
         sequence: Sequence::AsRecorded,
         audio_kept: AudioKept(Retention::Forever),
         text_kept: TextKept(Retention::Forever),
@@ -4022,7 +4255,17 @@ fn decode_whole<T: datom_codec::Composing>(text: &str) -> Result<T, datom_codec:
 #[cfg(feature = "datom")]
 #[test]
 fn datom_spells_a_wording_and_the_words_1_2_0_showed_are_the_upgrade_datom() {
-    let frozen = include_str!("../fixtures/wording-1.2.datom").trim();
+    // The file is the words as 1.2.0 showed them, ending the failure wording at its last phrase
+    // then; the Wording since 1.5.0 ends it with the nothing-heard phrase the upgrade adds
+    // (`upgrade/nothing-heard-1.5.datom`), written in here at that place.
+    let old = include_str!("../fixtures/wording-1.2.datom").trim();
+    assert!(decode_whole::<Wording>(old).is_err());
+    let ending = "  }\n  {\n    [ Said.«The translator could not be reached.» ]";
+    assert_eq!(old.matches(ending).count(), 1);
+    let frozen = &old.replace(
+        ending,
+        &format!("    [ Said.«No speech was heard in the audio.» ]\n{ending}"),
+    );
     assert_eq!(decode_whole::<Wording>(frozen).unwrap(), wording_1_2());
     let set: meta_signal_listener::Input =
         decode_whole(&format!("Configure.Wording.{frozen}")).unwrap();

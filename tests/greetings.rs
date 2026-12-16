@@ -3,18 +3,18 @@
 use listener_wire::{meta_call, public_call};
 use signal::{ContractDigest, Contracted, Handshake, HandshakeReceipt};
 
-const PREVIOUS_PUBLIC: ContractDigest = ContractDigest(-8_825_309_290_544_124_026);
-const PREVIOUS_META: ContractDigest = ContractDigest(7_374_499_263_739_556_963);
+const PREVIOUS_PUBLIC: ContractDigest = ContractDigest(6_397_264_560_490_891_719);
+const PREVIOUS_META: ContractDigest = ContractDigest(3_292_737_838_925_811_623);
 // The own-namespace digests in the released generator output. Keeping them
 // apart from their imports makes omission and ordering independently
 // observable.
-const LIBRARY_OWN: ContractDigest = ContractDigest(-7_913_446_312_459_295_863);
-const ORDINARY_OWN: ContractDigest = ContractDigest(-7_658_928_631_102_603_115);
-const META_OWN: ContractDigest = ContractDigest(7_248_284_158_455_440_528);
+const LIBRARY_OWN: ContractDigest = ContractDigest(-2_532_288_928_724_740_944);
+const ORDINARY_OWN: ContractDigest = ContractDigest(625_556_714_035_674_953);
+const META_OWN: ContractDigest = ContractDigest(7_662_144_981_755_581_011);
 const PUBLIC_CALL_OWN: ContractDigest = ContractDigest(-6_034_732_279_897_912_506);
 const META_CALL_OWN: ContractDigest = ContractDigest(5_948_038_238_601_726_986);
-const RELEASE_PUBLIC: ContractDigest = ContractDigest(6_397_264_560_490_891_719);
-const RELEASE_META: ContractDigest = ContractDigest(3_292_737_838_925_811_623);
+const RELEASE_PUBLIC: ContractDigest = ContractDigest(-7_415_158_400_981_011_105);
+const RELEASE_META: ContractDigest = ContractDigest(-2_282_774_610_039_219_633);
 
 #[test]
 fn both_socket_greetings_compose_their_whole_import_chain_in_order() {

@@ -679,7 +679,7 @@ FAILURE_ORDER = (
     "StallInvalid", "ReopeningsInvalid", "LiveAudioUnreadable", "LiveAddressRefused",
     "LiveEventMalformed", "StreamStalled", "LiveDeadlineReached", "ServiceClosedOpening",
     "ServiceClosedSegments", "SessionRejected", "Network", "Service", "RuntimeUnbuilt",
-    "BusUnreachable", "NotificationFailed", "NotificationUnidentified", "Described")
+    "BusUnreachable", "NotificationFailed", "NotificationUnidentified", "Described", "NothingHeard")
 UNOBSERVED_ORDER = ("Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
 INTERRUPTION_ORDER = ("MicrophoneLost", "Unwritable", "Gap")
 # The failures that carry a Detail (words from the world) and the one that carries a status: the
@@ -759,7 +759,8 @@ def phrase_said(parts, **fills):
 
 
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
-                 delivery="Pasted", sequence="AsRecorded", audio_kept="Forever", text_kept="Forever",
+                 delivery="Pasted", retranscription_delivery="Copied", sequence="AsRecorded",
+                 audio_kept="Forever", text_kept="Forever",
                  live=False, live_dir=None, stall=5, reopenings=3,
                  start_deadline=2, desktop_deadline=5, live_shortest=0, wording=None,
                  live_chunk=100):
@@ -774,13 +775,14 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
     source = "Named.fixture.monitor"
     server = "Named.«unix:%s»" % os.path.join(PA, "xdg", "pulse", "native")
     return (
-        "{ [ %s ] [ %s ] %s %s %s %s [ Listener ] 32 %s 50 "
+        "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
         "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "
         "{ 65536 32 } "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
         "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } "
         "%s }"
-    ) % (" ".join(backends), " ".join(order_list), delivery, sequence, audio_kept, text_kept,
+    ) % (" ".join(backends), " ".join(order_list), delivery, retranscription_delivery, sequence,
+         audio_kept, text_kept,
          source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),
          os.path.join(HERE, "bin", "read-key"), audio_dir, live_dir or os.path.join(audio_dir, "live"),
          stall, reopenings, start_deadline, desktop_deadline, server,

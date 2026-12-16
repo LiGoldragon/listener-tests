@@ -12,6 +12,7 @@ pub fn configuration(sequence: Sequence) -> Configuration {
         backend_vector: vec![backend("speech", "model")],
         order: Order(vec![BackendName("speech".into())]),
         delivery: Delivery::Kept,
+        retranscription_delivery: RetranscriptionDelivery(Delivery::Copied),
         sequence,
         audio_kept: AudioKept(Retention::Forever),
         text_kept: TextKept(Retention::Forever),
@@ -242,6 +243,9 @@ pub fn wording_1_2() -> Wording {
                 "The notification service did not return a notification ID.",
             )])),
             described_words: DescribedWords(phrase(vec![Part::DetailSlot])),
+            nothing_heard_words: NothingHeardWords(phrase(vec![said(
+                "No speech was heard in the audio.",
+            )])),
         },
         unobserved_wording: UnobservedWording {
             unsubmitted: Unsubmitted(phrase(vec![said("The translator could not be reached.")])),
@@ -384,6 +388,7 @@ pub fn wording() -> Wording {
                 "NotificationUnidentified",
             )])),
             described_words: DescribedWords(phrase(vec![said("Described "), Part::DetailSlot])),
+            nothing_heard_words: NothingHeardWords(phrase(vec![said("NothingHeard")])),
         },
         unobserved_wording: UnobservedWording {
             unsubmitted: Unsubmitted(phrase(vec![said("unsubmitted")])),
@@ -641,10 +646,12 @@ pub type JobView = std::collections::BTreeMap<String, State>;
 pub const KERNEL_SCHEMA: u32 = 2;
 pub const STATE_TABLE: &str = "listener_state_v1";
 pub const STATE_FAMILY: &str = "listener-state";
-// Matrix format 3, since Listener 1.4.0: the level interval in each recording settings.
-// Listener 1.3.x kept format 2, `listener-state-v2` (typed failures, and the Wording in the
-// configuration), and Listener 1.2.x format 1, `listener-state-v1`; an open upgrades either.
-pub const STATE_SCHEMA: &str = "listener-state-v3";
+// Matrix format 4, since Listener 1.5.0: the retranscription delivery in the configuration and the
+// nothing-heard failure with its words. Listener 1.4.x kept format 3, `listener-state-v3` (the level
+// interval in each recording settings), Listener 1.3.x format 2, `listener-state-v2` (typed
+// failures, and the Wording in the configuration), and Listener 1.2.x format 1,
+// `listener-state-v1`; an open upgrades any of them.
+pub const STATE_SCHEMA: &str = "listener-state-v4";
 pub const STATE_KEY: &str = "state";
 pub fn family() -> TableDescriptor<listener_memory::state::Record> {
     TableDescriptor::new(

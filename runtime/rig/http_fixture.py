@@ -16,6 +16,7 @@ Control, on the OpenAI port only:
   GET  /__control/log   the request log so far (JSON lines as a JSON array)
 
 Actions:  {"do":"ok"}  {"do":"status","code":N}  {"do":"malformed"}
+          {"do":"empty"}  (a whole reply whose text is empty: the service heard no words)
           {"do":"delay","ms":N,"then":ACTION}
 
 Every request is logged to LOG (JSON lines) with the action actually taken.
@@ -238,6 +239,8 @@ class Handler(BaseHTTPRequestHandler):
         if decode_error:
             entry["decode_error"] = decode_error
         text = "utterance %s" % " ".join(str(i) for i in ids) if ids else "no speech"
+        if action.get("do") == "empty":
+            text = ""
         if route == "openai":
             entry.update({"status": 200, "reply": "ok", "text": text,
                           "elapsed_s": round(time.time() - t0, 3)})

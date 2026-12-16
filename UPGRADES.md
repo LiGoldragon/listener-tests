@@ -1,5 +1,62 @@
 # Upgrades
 
+## 0.5.0 — Listener 1.5.0: Retranscribe by its own delivery, answering its outcome; NothingHeard; format 4
+
+Tests Listener 1.5.0 (its contracts listener-library 0.6.0, signal-listener 1.2.0, meta-signal-listener
+1.4.0). A retranscription is handed by the configured `RetranscriptionDelivery` (`Copied`: the
+clipboard only, never pasted); `Retranscribe` waits until its job settles and answers
+`Retranscribed.Transcribed.{ «text» Handing }` or `Retranscribed.Untranscribed.[ { backend Failure.… } ]`
+in place of `Retranscribing.<job>`; a backend that answers with no words is a failed try,
+`Failure.NothingHeard`, said with the new last phrase of the failure wording; the store is format 4,
+`listener-state-v4`.
+- Rust, `tests/support/mod.rs` and `tests/scenarios.rs`: `STATE_SCHEMA` is `listener-state-v4`. Every
+  Configuration carries `retranscription_delivery: Copied` right after `delivery`, and each
+  FailureWording (the test `wording()` and the 1.2.0 `wording_1_2()`) ends with `nothing_heard_words`
+  (`No speech was heard in the audio.` in the 1.2.0 words, which is what an upgrade gives). The 1.1.0
+  store fixture's expected record takes both. The two `Answering` fixtures implement `retranscribe`
+  with `signal_listener::Retranscription`; the paired one answers `Transcribed` and then, from a second
+  fixture, `Untranscribed` with a `NothingHeard` try (both survive the Signal archive). Two memory
+  scenarios: `requeue_gives_a_delivered_job_the_retranscription_delivery` (a job first delivered by
+  `Pasted` is requeued with `Copied`, is handed by it when heard again, survives a reopen, while a
+  refused `InProgress` Requeue and a new Admit keep their own) and
+  `set_retranscription_delivery_changes_what_requeue_gives` (the Set is answered `Applied`, changes the
+  retranscription delivery alone, and decides the next Requeue, across a reopen). Two existing
+  scenarios (`Last` of a retaken job, and a requeued job delivered behind a waiting one) now expect the
+  requeued job handed by `Copied`. A datom test spells `Retranscribed.Transcribed.{ «text» Copied }`,
+  `Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]`, `Failure.NothingHeard` (and as the
+  `Failing.Failure.NothingHeard` of a Try) and `Configure.RetranscriptionDelivery.Copied`, and refuses
+  the old `Retranscribing.job`, a handing left out or misspelt and a misspelt arm.
+  `fixtures/wording-1.2.datom` is the 1.2.0 words, which have no nothing-heard phrase: its test writes
+  the phrase into it before decoding it as the current Wording.
+- `tests/greetings.rs`: the golden digests are recomputed from the new contracts by running the code.
+  Changed: LIBRARY_OWN -2532288928724740944 (was -7913446312459295863), ORDINARY_OWN 625556714035674953
+  (was -7658928631102603115), META_OWN 7662144981755581011 (was 7248284158455440528), RELEASE_PUBLIC
+  -7415158400981011105 (was 6397264560490891719), RELEASE_META -2282774610039219633 (was
+  3292737838925811623). Unchanged: PUBLIC_CALL_OWN, META_CALL_OWN. PREVIOUS_PUBLIC and PREVIOUS_META are
+  now the 1.4.0 release digests (6397264560490891719 and 3292737838925811623).
+- Runtime rig: the configuration datom carries `Copied` right after its delivery
+  (`retranscription_delivery`) and the phrase `rig: NothingHeard` at the end of its failure wording
+  (`FAILURE_ORDER`); the HTTP fixture has the action `{"do":"empty"}` (a whole reply whose text is
+  empty). Every Retranscribe expectation is the new answer, and a retranscription now reaches the copy
+  program, not the paste program (`failure`, `cancel_capture_failure`, `retention_text`). Three new
+  scenarios: `retranscribe_copies_only`, `nothing_heard` and `slow_retranscription` (see
+  runtime/README.md). In `slow_retranscription` the fixture backend answers a retranscription 80 s after
+  it is asked, past the rig's admission deadline (the 70 s frame deadline given to `listener-pair`): the
+  client still received `Retranscribed.Transcribed.{ «utterance 3» Copied }`, after 80 s, with no failed
+  try and no exhaustion notice; the job ended Delivered by copy alone. Nothing in the Listener was
+  changed for it.
+- Evidence, all on Prometheus: `cargo test` 61 passed (3 ignored child-process and strace tests), with `--features datom` 69 passed; clippy `-D warnings` for both and `cargo fmt --check` clean. The whole rig against the gated Listener 1.5.0 package
+  (`runtime/run.sh` with no scenario named): exit 0; `emission_sessions` and all 65 scenarios of the Python
+  rig pass (405 checks, none failed; 376 for 0.4.0, the three new scenarios add 28 and the cancel
+  scenario one).
+- Pins: the evidence above was run with listener-memory, listener-emission and listener-wire taken by
+  path from the Listener 1.5.0 worktree, and the three contracts at their landed revisions.
+  `Cargo.toml` pins listener-library 0.6.0 at f9e0d521, signal-listener 1.2.0 at 3619efbe and
+  meta-signal-listener 1.4.0 at 3a500e35; listener-wire, listener-memory and listener-emission are at
+  Listener 1.5.0 (b1fecde9), and listener-memory takes `features = ["datom"]`
+  (Listener 1.5.0's `listener-memory` has `default = ["datom"]`; this package keeps
+  `default-features = false`).
+
 ## 0.4.0 — The Listener proposal 2.2.0: Begin and End, Admit and Seal, Levels
 
 Tests the Listener of the proposal 2.2.0 (Listener 1.4.0; its contracts listener-library 0.5.0,
