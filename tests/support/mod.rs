@@ -566,7 +566,7 @@ pub fn ready_id(next: Next) -> String {
     let Next::Deliverable(ready) = next else {
         panic!("deliverable expected")
     };
-    ready.job_id.0
+    ready.ready.job_id.0
 }
 // The exact change record a commit is expected to report: each changed job's new state, then
 // each job that left Memory as Forgotten; no Set unless one applied.
@@ -646,12 +646,8 @@ pub type JobView = std::collections::BTreeMap<String, State>;
 pub const KERNEL_SCHEMA: u32 = 2;
 pub const STATE_TABLE: &str = "listener_state_v1";
 pub const STATE_FAMILY: &str = "listener-state";
-// Matrix format 4, since Listener 1.5.0: the retranscription delivery in the configuration and the
-// nothing-heard failure with its words. Listener 1.4.x kept format 3, `listener-state-v3` (the level
-// interval in each recording settings), Listener 1.3.x format 2, `listener-state-v2` (typed
-// failures, and the Wording in the configuration), and Listener 1.2.x format 1,
-// `listener-state-v1`; an open upgrades any of them.
-pub const STATE_SCHEMA: &str = "listener-state-v4";
+// Matrix format 5, since Listener 1.6.0: active jobs have effective settings.
+pub const STATE_SCHEMA: &str = "listener-state-v5";
 pub const STATE_KEY: &str = "state";
 pub fn family() -> TableDescriptor<listener_memory::state::Record> {
     TableDescriptor::new(

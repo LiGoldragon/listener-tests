@@ -28,6 +28,22 @@ static void observed(void) {
         if (fd >= 0) close(fd);
     }
 }
+/* A private scenario arms the first Opus header sync, before Began.
+ * The link is one-shot; neither another sync nor another job can take it. */
+static int admitting(int fd) {
+    const char *target = getenv("RIG_ADMIT_DIRECTORY");
+    if (!target) return 0;
+    char wanted[PATH_MAX], actual[PATH_MAX], descriptor[64];
+    ssize_t n = readlink(target, wanted, sizeof(wanted));
+    if (n <= 0 || n >= (ssize_t)sizeof(wanted)) return 0;
+    snprintf(descriptor, sizeof descriptor, "/proc/self/fd/%d", fd);
+    ssize_t m = readlink(descriptor, actual, sizeof(actual));
+    return m > n + 6 && m < (ssize_t)sizeof(actual) && actual[n] == '/'
+        && !memcmp(wanted, actual, (size_t)n)
+        && !memchr(actual + n + 1, '/', (size_t)(m - n - 1))
+        && !memcmp(actual + m - 5, ".opus", 5)
+        && unlink(target) == 0;
+}
 ssize_t write(int fd, const void *bytes, size_t count) {
     if (armed(fd, "RIG_FULL_TARGET")) {
         observed();
@@ -37,7 +53,7 @@ ssize_t write(int fd, const void *bytes, size_t count) {
     return syscall(SYS_write, fd, bytes, count);
 }
 int fdatasync(int fd) {
-    if (armed(fd, "RIG_FINISH_TARGET")) {
+    if (armed(fd, "RIG_FINISH_TARGET") || admitting(fd)) {
         observed();
         const char *gate = getenv("RIG_FINISH_GATE");
         if (gate) {

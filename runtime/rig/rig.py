@@ -277,13 +277,20 @@ class Rig:
         with open(os.path.join(FX, "notify-mode"), "w") as f:
             f.write(mode + "\n")
 
-    def set_http_plan(self, openai=None, gemini=None):
-        body = json.dumps({"openai": openai or [], "gemini": gemini or []}).encode()
-        req = urllib.request.Request("http://127.0.0.1:%d/__control/plan" % OPENAI_PORT, data=body,
+    def http_control(self, operation, payload):
+        body = json.dumps(payload).encode()
+        req = urllib.request.Request("http://127.0.0.1:%d/__control/%s" % (OPENAI_PORT, operation), data=body,
                                      headers={"Content-Type": "application/json"}, method="POST")
-        r = urllib.request.urlopen(req, timeout=5).read().decode()
+        with urllib.request.urlopen(req, timeout=5) as reply:
+            return reply.read().decode()
+
+    def set_http_plan(self, openai=None, gemini=None):
+        r = self.http_control("plan", {"openai": openai or [], "gemini": gemini or []})
         self.receipt(event="http-plan", openai=openai or [], gemini=gemini or [], reply=r)
         return r
+
+    def release_http(self, gate):
+        self.receipt(event="http-release", gate=gate, reply=self.http_control("release", {"gate": gate}))
 
     def http_log(self):
         try:
@@ -763,13 +770,13 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
                  audio_kept="Forever", text_kept="Forever",
                  live=False, live_dir=None, stall=5, reopenings=3,
                  start_deadline=2, desktop_deadline=5, live_shortest=0, wording=None,
-                 live_chunk=100):
+                 live_chunk=100, backend_timeout=20):
     protocol = ("OpenAiRealtimeTranscription.{ 24000 %d %d }" % (live_chunk, live_shortest) if live
                 else "OpenAiTranscription")
     address = ("ws://127.0.0.1:%d/v1/realtime?intent=transcription" % REALTIME_PORT if live
                else "http://127.0.0.1:%d" % OPENAI_PORT)
     default_backend = ("{ fixture %s %s fixture-model fixture-key en "
-                       "«Transcribe all words exactly as heard.» 20 }" % (protocol, address))
+                       "«Transcribe all words exactly as heard.» %d }" % (protocol, address, backend_timeout))
     backends = [default_backend] + list(extra_backends)
     order_list = order if order is not None else ["fixture"]
     source = "Named.fixture.monitor"

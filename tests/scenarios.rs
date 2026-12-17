@@ -40,6 +40,20 @@ fn ready(id: &str, text: &str, delivery: Delivery) -> Ready {
         delivery,
     }
 }
+fn deliverable(ready: Ready) -> Next {
+    delivery_with_settings(ready, &configuration(Sequence::AsReady))
+}
+
+fn delivery_with_settings(ready: Ready, configuration: &Configuration) -> Next {
+    Next::Deliverable(Deliverable_Data {
+        ready,
+        paste_program: configuration.paste_program.clone(),
+        copy_program: configuration.copy_program.clone(),
+        desktop_deadline: configuration.desktop_deadline,
+        wording: configuration.wording.clone(),
+    })
+}
+
 fn past(id: &str, moment: i64, text: &str) -> Past {
     Past {
         job_id: JobId(id.into()),
@@ -1205,7 +1219,7 @@ fn backend_settings_insert_replace_and_remove_by_name_and_survive_reopen() {
 // RC13 coverage: AddTerm and RemoveTerm. Catches case folding or trimming of a term's
 // spelling, sorted or set-ordered terms instead of insertion order, a repeated AddTerm that
 // duplicates, a RemoveTerm of an absent or differently cased term that refuses or removes
-// another, Tries answering stale terms, and terms lost on reopen.
+// another, Tries not using the admitted terms, and terms lost on reopen.
 #[test]
 fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen() {
     let directory = TempDir::new().unwrap();
@@ -1230,7 +1244,7 @@ fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen
         observe(&memory, Input::Tries(JobId("job".into())), 2),
         Output::Trial(Trial_Data {
             backend_vector: vec![backend("speech", "model")],
-            term_vector: kept.clone(),
+            term_vector: Vec::new(),
             live_location_option: None,
             segmenting: configuration(Sequence::AsReady).segmenting,
             stall: Stall(Seconds(5)),
@@ -1241,6 +1255,88 @@ fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen
     let reopened = reopen(&directory);
     assert_eq!(reopened.inspect().unwrap(), before);
     assert_eq!(settings(&reopened).term_vector, kept);
+}
+
+#[test]
+fn admit_freezes_capture_hearing_and_desktop_settings_until_delivery() {
+    let directory = TempDir::new().unwrap();
+    let memory = create(&directory, Sequence::AsRecorded);
+    apply(&memory, Set::AddTerm(term("before")));
+    let before = settings(&memory);
+    let old = start(&memory, "old", 1);
+    let mut wording = before.wording.clone();
+    wording.application_name = ApplicationName(Words(Text("new application".into())));
+    let mut recording = before.recording_settings.clone();
+    recording.sample_rate = SampleRate(24000);
+    let mut segmenting = before.segmenting.clone();
+    segmenting.pause = Pause(Milliseconds(1200));
+    for set in [
+        Set::Backend(backend("speech", "new-model")),
+        Set::RemoveTerm(term("before")),
+        Set::AddTerm(term("after")),
+        Set::Segmenting(segmenting),
+        Set::Stall(Stall(Seconds(17))),
+        Set::Reopenings(Reopenings(1)),
+        Set::SecretProgram(Program("/fixture/new-key".into())),
+        Set::PasteProgram(Program("/fixture/new-paste".into())),
+        Set::CopyProgram(Program("/fixture/new-copy".into())),
+        Set::DesktopDeadline(DesktopDeadline(Seconds(11))),
+        Set::Wording(wording),
+        Set::Sequence(Sequence::AsReady),
+        Set::StartDeadline(StartDeadline(Seconds(4))),
+        Set::RecordingSettings(recording),
+        Set::Source(Source::Named(SourceName("new.monitor".into()))),
+        Set::Kilobits(Kilobits(64)),
+        Set::AudioDirectory(Directory("/fixture/new-audio".into())),
+    ] {
+        apply(&memory, set);
+    }
+    let after = settings(&memory);
+    stop(&memory, "old");
+    let new = start(&memory, "new", 2);
+    stop(&memory, "new");
+    drop(memory);
+    let memory = reopen(&directory);
+    let record = memory.inspect().unwrap();
+    for (id, cfg, fresh) in [("old", &before, &old), ("new", &after, &new)] {
+        assert_eq!(fresh.source, cfg.source);
+        assert_eq!(fresh.start_deadline, cfg.start_deadline);
+        assert_eq!(fresh.kilobits, cfg.kilobits);
+        assert_eq!(fresh.audio_location.directory, cfg.audio_directory.0);
+        assert_eq!(job(&record, id).recording_settings, cfg.recording_settings);
+        let snapshot = job(&record, id).job_settings_option.as_ref().unwrap();
+        assert_eq!(snapshot.secret_program, cfg.secret_program);
+        assert_eq!(snapshot.sequence, cfg.sequence);
+        assert_eq!(
+            observe(&memory, Input::Tries(JobId(id.into())), 3),
+            Output::Trial(Trial_Data {
+                backend_vector: cfg.backend_vector.clone(),
+                term_vector: cfg.term_vector.clone(),
+                live_location_option: None,
+                segmenting: cfg.segmenting.clone(),
+                stall: cfg.stall,
+                reopenings: cfg.reopenings,
+            })
+        );
+    }
+    assert_eq!(
+        heard(&memory, "new", "two"),
+        delivery_with_settings(ready("new", "two", after.delivery.clone()), &after)
+    );
+    assert_eq!(finish(&memory, "new"), Next::Nothing);
+    assert_eq!(
+        heard(&memory, "old", "one"),
+        delivery_with_settings(ready("old", "one", before.delivery.clone()), &before)
+    );
+    assert_eq!(finish(&memory, "old"), Next::Nothing);
+    assert!(
+        memory
+            .inspect()
+            .unwrap()
+            .job_vector
+            .iter()
+            .all(|job| job.job_settings_option.is_none())
+    );
 }
 
 // RC13 coverage: explicit overrides. Catches an Admit that ignores or reorders the explicit
@@ -1276,7 +1372,7 @@ fn admit_overrides_are_snapshotted_against_later_configuration_and_survive_reope
         Output::Trial(Trial_Data {
             backend_vector: vec![
                 backend("whisper", "whisper-one"),
-                backend("speech", "model-two")
+                backend("speech", "model")
             ],
             term_vector: Vec::new(),
             live_location_option: None,
@@ -1296,12 +1392,12 @@ fn admit_overrides_are_snapshotted_against_later_configuration_and_survive_reope
     assert_eq!(plain.backend_name_vector, vec![speech, whisper]);
     assert_eq!(
         heard(&memory, "custom", "custom text"),
-        Next::Deliverable(ready("custom", "custom text", Delivery::Copied))
+        deliverable(ready("custom", "custom text", Delivery::Copied))
     );
     assert_eq!(finish(&memory, "custom"), Next::Nothing);
     assert_eq!(
         heard(&memory, "plain", "plain text"),
-        Next::Deliverable(ready("plain", "plain text", Delivery::Pasted))
+        deliverable(ready("plain", "plain text", Delivery::Pasted))
     );
     assert_eq!(finish(&memory, "plain"), Next::Nothing);
     let before = memory.inspect().unwrap();
@@ -1412,7 +1508,7 @@ fn exhaustion_frees_the_delivery_order_under_both_sequence_policies() {
         let Output::Next(second) = second.output else {
             panic!("next expected")
         };
-        let delivered = Next::Deliverable(ready("third", "three", Delivery::Kept));
+        let delivered = deliverable(ready("third", "three", Delivery::Kept));
         match sequence {
             Sequence::AsRecorded => {
                 assert_eq!(third, Next::Nothing);
@@ -1502,7 +1598,7 @@ fn every_commit_reports_exactly_its_state_changes_and_queries_change_nothing() {
             None,
             changes(&[("a", State::Waiting)], &[])
         ),
-        Output::Next(Next::Deliverable(ready("a", "one", Delivery::Kept)))
+        Output::Next(deliverable(ready("a", "one", Delivery::Kept)))
     );
     for input in [
         Input::Find(JobId("a".into())),
@@ -1749,7 +1845,7 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
     let heard = subscriber.follow(&memory, hearing("a", "one"), 3, None);
     assert_eq!(
         heard.output,
-        Output::Next(Next::Deliverable(ready("a", "one", Delivery::Kept)))
+        Output::Next(deliverable(ready("a", "one", Delivery::Kept)))
     );
     assert_eq!(subscriber.ruled().get("a"), Some(&State::Waiting));
     subscriber.fail(&memory, admit(), 3, Some("a"));
@@ -2275,7 +2371,7 @@ fn later_waiting_jobs_drain_once_the_outstanding_claim_is_settled() {
         ),
         Output::Recovered(Recovery {
             hear: Hear(Vec::new()),
-            next: Next::Deliverable(ready("later", "two", Delivery::Kept)),
+            next: deliverable(ready("later", "two", Delivery::Kept)),
         })
     );
     assert_eq!(finish(&memory, "later"), Next::Nothing);
@@ -2390,14 +2486,11 @@ fn a_claimed_job_stays_waiting_until_it_is_finished_or_recovered() {
     );
 }
 
-// RC2: removing a selected backend while its job records. Tries keeps the job's selected
-// names that are still configured, in their order, with their current definitions. Catches
-// a removal refused while a job names the backend, Tries failing on the removed name (the
-// pre-repair UnknownBackend), Tries still offering the removed backend, Tries falling back
-// to the configured Order while a selected backend remains, a snapshot rewritten by the
-// removal, and an Order that keeps the removed name.
+// Removing a backend while a job records takes it out of the configuration and Order,
+// but not out of the job's ordered snapshot. Replacing a remaining definition must not
+// rewrite that snapshot either, even across Open.
 #[test]
-fn removing_a_selected_backend_while_recording_keeps_the_remaining_selection_in_order() {
+fn a_recording_keeps_removed_backends_and_prior_definitions_in_order() {
     let directory = TempDir::new().unwrap();
     let memory = definition(&directory)
         .create(configured(
@@ -2427,26 +2520,28 @@ fn removing_a_selected_backend_while_recording_keeps_the_remaining_selection_in_
     );
     assert_eq!(
         observe(&memory, Input::Tries(JobId("job".into())), 2),
-        trial(vec![backend("whisper", "model")])
+        trial(vec![
+            backend("speech", "model"),
+            backend("whisper", "model")
+        ])
     );
     apply(&memory, Set::Backend(backend("whisper", "whisper-two")));
     drop(memory);
     let memory = reopen(&directory);
     assert_eq!(
         observe(&memory, Input::Tries(JobId("job".into())), 3),
-        trial(vec![backend("whisper", "whisper-two")])
+        trial(vec![
+            backend("speech", "model"),
+            backend("whisper", "model")
+        ])
     );
 }
 
-// RC2: removing every selected backend while the job transcribes, then every backend. Tries
-// falls back to the configured Order, and with neither left offers nothing, so the caller
-// exhausts the job. Catches a job wedged by unresolvable names (Recover skipping it or Tries
-// failing), a fallback that ignores the configured Order, an empty Trial while the Order has
-// backends, a removal of an absent name refused, an exhausted job still blocking later
-// text, a retained terminal job that cannot be requeued after removal, and a requeued job
-// that does not take the post-removal Order.
+// Removing all backends refuses the next Admit, but does not rewrite either outstanding
+// trial or the job that recovery restarts. Requeue is a new attempt: it can use a newly
+// configured Order if none of the job’s originally selected names survives.
 #[test]
-fn removing_every_backend_while_transcribing_falls_back_then_exhausts_without_wedging() {
+fn empty_configuration_keeps_admitted_trials_and_requeue_snapshots_a_new_attempt() {
     let directory = TempDir::new().unwrap();
     let memory = definition(&directory)
         .create(configured(
@@ -2470,7 +2565,10 @@ fn removing_every_backend_while_transcribing_falls_back_then_exhausts_without_we
     apply(&memory, Set::RemoveBackend(name("whisper")));
     assert_eq!(
         observe(&memory, Input::Tries(JobId("job".into())), 3),
-        trial(vec![backend("spare", "model")])
+        trial(vec![
+            backend("speech", "model"),
+            backend("whisper", "model")
+        ])
     );
     let before = memory.inspect().unwrap();
     apply(&memory, Set::RemoveBackend(name("speech")));
@@ -2479,12 +2577,10 @@ fn removing_every_backend_while_transcribing_falls_back_then_exhausts_without_we
     let configuration = settings(&memory);
     assert!(configuration.backend_vector.is_empty());
     assert_eq!(configuration.order, Order(Vec::new()));
-    for id in ["job", "later"] {
-        assert_eq!(
-            observe(&memory, Input::Tries(JobId(id.into())), 4),
-            trial(Vec::new())
-        );
-    }
+    assert_eq!(
+        observe(&memory, Input::Tries(JobId("later".into())), 4),
+        trial(vec![backend("spare", "model")])
+    );
     assert_eq!(
         observe(&memory, admit(), 4),
         Output::Admitting(Admitting::NoBackend)
@@ -2500,21 +2596,22 @@ fn removing_every_backend_while_transcribing_falls_back_then_exhausts_without_we
     );
     assert_eq!(
         observe(&memory, Input::Tries(JobId("job".into())), 5),
-        trial(Vec::new())
+        trial(vec![
+            backend("speech", "model"),
+            backend("whisper", "model")
+        ])
     );
     let exhausted = exhaust(&memory, "job", Vec::new());
     assert_eq!(
         exhausted,
         Committed {
-            output: Output::Next(Next::Deliverable(ready(
-                "later",
-                "later text",
-                Delivery::Kept
-            ))),
+            output: Output::Next(deliverable(ready("later", "later text", Delivery::Kept))),
             changes: changes(&[("job", State::Failed)], &[]),
         }
     );
     assert_eq!(finish(&memory, "later"), Next::Nothing);
+    apply(&memory, Set::Backend(backend("fresh", "fresh-one")));
+    apply(&memory, Set::Order(vec![name("fresh")]));
     changed(
         &memory,
         Input::Requeue(JobId("job".into())),
@@ -2522,8 +2619,7 @@ fn removing_every_backend_while_transcribing_falls_back_then_exhausts_without_we
         None,
         changes(&[("job", State::Transcribing)], &[]),
     );
-    apply(&memory, Set::Backend(backend("fresh", "fresh-one")));
-    apply(&memory, Set::Order(vec![name("fresh")]));
+    apply(&memory, Set::Backend(backend("fresh", "after-requeue")));
     assert_eq!(
         observe(&memory, Input::Tries(JobId("job".into())), 7),
         trial(vec![backend("fresh", "fresh-one")])
@@ -2900,7 +2996,7 @@ fn requeue_gives_a_delivered_job_the_retranscription_delivery() {
         panic!("deliverable expected")
     };
     assert_eq!(
-        deliverable,
+        deliverable.ready,
         ready("spoken", "second take", Delivery::Copied)
     );
     assert_eq!(finish(&memory, "spoken"), Next::Nothing);
@@ -3279,7 +3375,7 @@ fn pending_lists_every_retained_job_but_delivered_ones_across_transitions_and_re
     assert_eq!(
         finish(&memory, "waiting"),
         // A requeued job is handed by the retranscription delivery (Copied).
-        Next::Deliverable(ready("delivered", "spoken again", Delivery::Copied))
+        deliverable(ready("delivered", "spoken again", Delivery::Copied))
     );
     assert_eq!(finish(&memory, "delivered"), Next::Nothing);
     expect(
@@ -3990,7 +4086,9 @@ fn written_configuration() -> Configuration {
 // of the old `Unobserved` and is variant 2 now: it must come back as `Unanswered`, not as the
 // `Rejected` the same byte would read as.
 fn written_record() -> listener_memory::state::Record {
-    use listener_memory::state::{DeliveryClaim, ImportedText, Job, Record};
+    use listener_memory::state::{
+        DeliveryClaim, DesktopSettings, ImportedText, Job, JobSettings, Record,
+    };
     let configuration = written_configuration();
     let realtime = || BackendName("realtime".into());
     Record {
@@ -4029,6 +4127,21 @@ fn written_record() -> listener_memory::state::Record {
                 }),
                 recording_settings: configuration.recording_settings.clone(),
                 imported_text: ImportedText(None),
+                job_settings_option: Some(JobSettings {
+                    backend_vector: vec![configuration.backend_vector[0].clone()],
+                    term_vector: configuration.term_vector.clone(),
+                    segmenting: configuration.segmenting.clone(),
+                    stall: configuration.stall,
+                    reopenings: configuration.reopenings,
+                    secret_program: configuration.secret_program.clone(),
+                    sequence: configuration.sequence.clone(),
+                    desktop_settings: DesktopSettings {
+                        paste_program: configuration.paste_program.clone(),
+                        copy_program: configuration.copy_program.clone(),
+                        desktop_deadline: configuration.desktop_deadline,
+                        wording: configuration.wording.clone(),
+                    },
+                }),
             },
             Job {
                 job_id: JobId("imported".into()),
@@ -4043,6 +4156,7 @@ fn written_record() -> listener_memory::state::Record {
                 live_location_option: None,
                 recording_settings: configuration.recording_settings.clone(),
                 imported_text: ImportedText(Some(Text("imported text".into()))),
+                job_settings_option: None,
             },
         ],
         configuration,

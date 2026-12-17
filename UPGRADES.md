@@ -1,5 +1,14 @@
 # Upgrades
 
+## 0.6.0 — Listener 1.6.0 effective settings at Admit, Matrix format 5
+
+The durable scenarios distinguish a job's captured settings from the current
+configuration across Configure and Open, including removed/replaced backends,
+requeue, source and capture settings, and the settings handed to delivery.
+The private runtime rig gates capture before Began, changes the desktop during
+hearing, and changes the sequence while a delivery is waiting. Each scenario
+also judges the effects of the new configuration on a later job.
+
 ## 0.5.0 — Listener 1.5.0: Retranscribe by its own delivery, answering its outcome; NothingHeard; format 4
 
 Tests Listener 1.5.0 (its contracts listener-library 0.6.0, signal-listener 1.2.0, meta-signal-listener

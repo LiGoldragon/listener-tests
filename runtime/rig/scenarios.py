@@ -15,11 +15,13 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import signal
 import subprocess
 import sys
 import time
 import wave
+from pathlib import Path
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rig as R  # noqa: E402
@@ -402,6 +404,57 @@ def s_ordering(rig, c, sequence):
     c.ok("both jobs delivered and retired", wait_job_gone_or_failed(rig, a["job"]) == "gone" and wait_job_gone_or_failed(rig, b_id) == "gone")
     http = [h for h in replies(rig) if h.get("route") == "openai"]
     c.note("request arrival order (heard ids)", [h.get("heard_ids") for h in http], grade="observation")
+
+
+CONFIGURE_GATE_SECONDS = 40
+CONFIGURE_BACKEND_SECONDS = 50
+
+
+def s_configure_sequence_snapshot(rig, c):
+    """A sequence change snapshots each admitted job, including jobs Waiting.
+
+    A is deliberately held in transcription.  B is admitted under AsRecorded
+    and reaches Waiting behind A.  Changing the live setting must not promote B;
+    C, admitted afterwards under AsReady, is nevertheless eligible to pass A.
+    """
+    stack(rig, config=R.config_datom(sequence="AsRecorded", backend_timeout=CONFIGURE_BACKEND_SECONDS))
+    gate = "first-recording"
+    rig.set_http_plan(openai=[{"do": "gate", "gate": gate, "seconds": CONFIGURE_GATE_SECONDS}])
+    a = record(rig, "sequence-old-a", [3], label="sequence-old-a")
+    assert wait_http_arrival(rig, 1)
+    b = record(rig, "sequence-old-b", [7], label="sequence-old-b")
+    # Wait until B has completed its quick transcription and is held by A.
+    deadline = time.time() + 12
+    state_b = None
+    while time.time() < deadline:
+        states, _ = jobs_map(rig)
+        state_b = states.get(b.get("job"))
+        if state_b == "Waiting":
+            break
+        time.sleep(.2)
+    c.ok("the old AsRecorded job reaches Waiting behind unfinished A", state_b == "Waiting", state_b)
+    rc, out, err = rig.meta("Configure.Sequence.AsReady", label="sequence-change")
+    c.ok("live sequence change is accepted", rc == 0 and out.startswith("Configured.Sequence"), (rc, out, err))
+    time.sleep(.8)
+    states, jobs = jobs_map(rig)
+    c.ok("the already waiting AsRecorded job does not advance on Configure", states.get(b["job"]) == "Waiting", jobs[:300])
+
+    # C is admitted after the change and can be delivered with A still held.
+    cc = record(rig, "sequence-new-c", [12], label="sequence-new-c")
+    c_wait = wait_desk(rig, "paste", 1, timeout=12)
+    texts = [d["text"] for d in desk_received(rig, "paste")]
+    c.ok("new AsReady job can pass the unfinished older job", c_wait >= 1 and texts == [expected_text([12])],
+         {"texts": texts, "jobs": jobs_map(rig)[1][:300]})
+    states, jobs = jobs_map(rig)
+    c.ok("old Waiting job remains held until its own snapshot predecessor finishes",
+         states.get(b["job"]) == "Waiting", jobs[:300])
+    rig.release_http(gate)
+    wait_desk(rig, "paste", 3, timeout=25)
+    texts = [d["text"] for d in desk_received(rig, "paste")]
+    c.ok("after A finishes, the old Waiting job drains once",
+         texts == [expected_text([12]), expected_text([3]), expected_text([7])], texts)
+    c.ok("all three jobs retire", all(wait_job_gone_or_failed(rig, j) == "gone"
+                                      for j in (a["job"], b["job"], cc["job"])))
 
 
 def s_blocker(rig, c):
@@ -2295,6 +2348,130 @@ def s_slow_retranscription(rig, c):
               or R.RIG_WORDING["notices"]["Exhausted"][0][0] in json.dumps(n)], rig.notify_log())
 
 
+def traced_fixture_program(name):
+    """The new configured program leaves a witness before invoking the same fixture."""
+    program = Path(R.RUN) / ("new-" + name)
+    marker = program.with_suffix(".called")
+    executable = Path(R.HERE) / "bin" / name
+    program.write_text("#!/bin/sh\ntouch %s\nexec %s \"$@\"\n" %
+                       (shlex.quote(str(marker)), shlex.quote(str(executable))))
+    program.chmod(0o700)
+    return program, marker
+
+
+def configured(rig, c, request):
+    rc, out, err = rig.meta("Configure." + request, label=request.split(".", 1)[0])
+    return c.ok("Configure." + request.split(".", 1)[0] + " answers Configured",
+                rc == 0 and out.startswith("Configured."), (rc, out[:160], err))
+
+
+def wait_http_arrival(rig, count):
+    deadline = time.monotonic() + GATE_WAIT
+    while time.monotonic() < deadline:
+        seen = arrivals(rig, "openai")
+        if len(seen) >= count:
+            return seen
+        time.sleep(.05)
+    return arrivals(rig, "openai")
+
+
+def s_configure_admitted_snapshot(rig, c):
+    """Change the desk and Wording after hearing begins, before any delivery."""
+    stack(rig, config=R.config_datom(backend_timeout=CONFIGURE_BACKEND_SECONDS))
+    rig.set_desk(paste="fail", copy="gate")
+    gate = "old-hearing"
+    rig.set_http_plan(openai=[{"do": "gate", "gate": gate, "seconds": CONFIGURE_GATE_SECONDS}])
+    old = record(rig, "configure-old", [3])
+    if not c.ok("Configure can run while old hearing is outstanding",
+                bool(wait_http_arrival(rig, 1)) and
+                jobs_map(rig)[0].get(old.get("job")) == "Transcribing"):
+        return
+    paste, pasted_by_new = traced_fixture_program("paste")
+    copy, copied_by_new = traced_fixture_program("copy")
+    configured(rig, c, "PasteProgram.«%s»" % paste)
+    configured(rig, c, "CopyProgram.«%s»" % copy)
+    configured(rig, c, "DesktopDeadline.1")
+    configured(rig, c, "Wording." + R.wording_datom(R.make_wording("rig2:")))
+    rig.release_http(gate)
+    c.ok("old job still reaches its original paste and fallback copy",
+         wait_desk(rig, "copy", 1) == 1 and
+         [x["text"] for x in desk_received(rig, "paste")] == [expected_text([3])] and
+         not pasted_by_new.exists() and not copied_by_new.exists(), rig.desk_log())
+    # The old copy can still finish after the new one-second limit has passed.
+    time.sleep(1.2)
+    try:
+        released = rig.release_gate("copy", timeout=2) == 0
+    except RuntimeError:
+        released = False
+    c.ok("old copy is still accepting its gate after the new deadline", released, rig.desk_log())
+    old_notices = wait_notify(rig, "rig: TextCopied") if released else rig.notify_log()
+    c.ok("old handed job still says the old words",
+         any(old["job"] in n.get("body", "") and n.get("summary") == "rig: TextCopied"
+             for n in old_notices), old_notices)
+
+    new = record(rig, "configure-new", [7])
+    state = wait_job_gone_or_failed(rig, new["job"])
+    c.ok("new job uses replacement paste and copy programs",
+         pasted_by_new.exists() and copied_by_new.exists() and
+         [x["text"] for x in desk_received(rig, "copy")] ==
+         [expected_text([3]), expected_text([7])], rig.desk_log())
+    notices = rig.notify_log()
+    c.ok("new copy hits its short deadline and that failure uses the new words",
+         state == "gone" and any(
+             n.get("summary") == "rig2: CopyFailed" and new["job"] in n.get("body", "")
+             and "rig2: DeadlineReached" in n.get("body", "") for n in notices), notices)
+
+
+def s_configure_recording_snapshot(rig, c):
+    """Hold the first Opus header sync: Admit has happened, but Began and hearing have not."""
+    with recording_edges.edge(rig, "RIG_ADMIT_DIRECTORY") as (target, observed):
+        stack(rig, config=R.config_datom(start_deadline=15))
+        target.symlink_to(Path(R.AUDIO), target_is_directory=True)
+        rig.assert_private_recording()
+        opening = subprocess.Popen([os.path.join(R.BIN, "listener"), "Begin"],
+                                   env=R.clean_env(), stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
+        rig.procs["gated-begin"] = opening
+        rig.wait_path(str(observed), 10)
+        states, jobs = jobs_map(rig)
+        c.ok("Admit is durable and Began and hearing have not happened",
+             list(states.values()) == ["Recording"] and opening.poll() is None
+             and not arrivals(rig, "openai"), jobs)
+        secret, new_credential = traced_fixture_program("read-key")
+        configured(rig, c, "Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d changed-model fixture-key en «changed instruction» 20 }" % R.OPENAI_PORT)
+        configured(rig, c, "RemoveTerm.Listener")
+        configured(rig, c, "AddTerm.«changed term»")
+        configured(rig, c, "SecretProgram.«%s»" % secret)
+    out, err = opening.communicate(timeout=15)
+    out = out.strip()
+    if not c.ok("releasing the held header completes the original Begin",
+                opening.returncode == 0 and out.startswith("Begun.Began."), (out, err)):
+        return
+    jid = out.rsplit(".", 1)[1]
+    assert A.await_capture(R.PA, timeout=10)
+    time.sleep(.35)
+    wav = make_wav(rig, "recording-window.wav", [9])
+    A.play_cmd(R.PA, wav, background=True, loops=1).wait(timeout=15)
+    rc, end, err = rig.listener("End", label="recording-window:end")
+    c.ok("recording-window End closes the admitted job", rc == 0 and end == "Ended.Ended." + jid, end)
+    state = wait_job_gone_or_failed(rig, jid)
+    requests = [h for h in replies(rig) if h.get("heard_ids") == [9]]
+    fields = requests[0].get("fields", {}) if requests else {}
+    c.ok("the admitted job keeps the old model, prompt, terms and secret program",
+         state == "gone" and fields.get("model") == "fixture-model" and
+         fields.get("prompt") == "Transcribe all words exactly as heard.\nTerms: Listener" and
+         not new_credential.exists(), requests)
+
+    next_job = record(rig, "recording-window-next", [12])
+    next_state = wait_job_gone_or_failed(rig, next_job["job"])
+    next_requests = [h for h in replies(rig) if h.get("heard_ids") == [12]]
+    fields = next_requests[0].get("fields", {}) if next_requests else {}
+    c.ok("the next admission uses the new model, prompt, terms and secret program",
+         next_state == "gone" and fields.get("model") == "changed-model" and
+         fields.get("prompt") == "changed instruction\nTerms: changed term" and
+         new_credential.exists(), next_requests)
+
+
 SCENARIOS = {
     "desktop_deadline": s_desktop_deadline,
     "live_capture_artifacts": lambda r, c: s_live_capture_artifacts(r, c),
@@ -2321,6 +2498,7 @@ SCENARIOS = {
     "happy_gemini": lambda r, c: s_happy_gemini(r, c),
     "ordering_asrecorded": lambda r, c: s_ordering(r, c, "AsRecorded"),
     "ordering_asready": lambda r, c: s_ordering(r, c, "AsReady"),
+    "configure_sequence_snapshot": lambda r, c: s_configure_sequence_snapshot(r, c),
     "blocker": lambda r, c: s_blocker(r, c),
     "failure": lambda r, c: s_failure(r, c),
     "uncertain_paste_translator": lambda r, c: s_restart_paste(r, c, "translator"),
@@ -2357,6 +2535,8 @@ SCENARIOS = {
     "retranscribe_copies_only": lambda r, c: s_retranscribe_copies_only(r, c),
     "nothing_heard": lambda r, c: s_nothing_heard(r, c),
     "slow_retranscription": lambda r, c: s_slow_retranscription(r, c),
+    "configure_admitted_snapshot": lambda r, c: s_configure_admitted_snapshot(r, c),
+    "configure_recording_snapshot": lambda r, c: s_configure_recording_snapshot(r, c),
     "restart_drains_later_jobs": lambda r, c: s_restart_drains_later_jobs(r, c),
 }
 

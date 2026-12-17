@@ -116,6 +116,9 @@ and the subscriber's frames. The rig never reads the store file.
 | `happy_gemini` | Gemini request shape, key header, inline audio byte-identical to the kept file |
 | `ordering_asrecorded` | A second recording begins during the first transcription; AsRecorded delivers in recording order |
 | `ordering_asready` | Both recordings are delivered; readiness order is observed, not asserted |
+| `configure_recording_snapshot` | Hold an admitted job at its first Opus header sync, configure before Began, and verify provider fields and secret-program selection for the old and next job |
+| `configure_admitted_snapshot` | Configure while the first job is transcribing. The old paste-to-copy still finishes using the old programs, deadline and wording; the next job uses the replacement programs, hits the shorter deadline and says the new words |
+| `configure_sequence_snapshot` | An old AsRecorded job waits behind unfinished hearing even after Configure.Sequence.AsReady; a new AsReady job passes it; the old job drains once when eligible |
 | `blocker` | Jobs waiting behind an occupied claim drain in recording order once the blocker is released |
 | `failure` | Fallback after HTTP 500, exhaustion keeps audio and Retranscribe answers `Retranscribed.Transcribed.{ «text» Copied }` and copies the text, zero candidates (`Retranscribed.Untranscribed.[]`), non-loopback HTTP refused, malformed reply, missing credential |
 | `desktop_deadline` | A hung paste times out without replay or fallback copy; the program and a grandchild it forked in its own process group are both gone at the deadline, and the next job delivers normally |

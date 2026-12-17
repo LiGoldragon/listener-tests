@@ -13,11 +13,13 @@ The uploaded bytes themselves are the thing under test (they must decode).
 Control, on the OpenAI port only:
   POST /__control/plan   JSON {"openai": [actions...], "gemini": [actions...]}
                         each request on a route pops the next action; empty = ok
+  POST /__control/release   JSON {"gate": NAME}, release a request waiting at that gate
   GET  /__control/log   the request log so far (JSON lines as a JSON array)
 
 Actions:  {"do":"ok"}  {"do":"status","code":N}  {"do":"malformed"}
           {"do":"empty"}  (a whole reply whose text is empty: the service heard no words)
           {"do":"delay","ms":N,"then":ACTION}
+          {"do":"gate","gate":NAME,"seconds":N}  (ok on release, 504 on expiry)
 
 Every request is logged to LOG (JSON lines) with the action actually taken.
 
@@ -48,6 +50,7 @@ KEY_FILE = os.path.join(STATE, "expected-key")
 lock = threading.Lock()
 plan = {"openai": [], "gemini": []}
 counter = {"n": 0}
+gates = {}
 
 
 def expected_key():
@@ -155,6 +158,14 @@ class Handler(BaseHTTPRequestHandler):
                     plan[k] = list(new.get(k, []))
             self.send_json(200, {"planned": {k: len(v) for k, v in plan.items()}})
             return
+        if self.path == "/__control/release":
+            name = json.loads(body)["gate"]
+            with lock:
+                gate = gates.get(name)
+                if gate is not None:
+                    gate.set()
+            self.send_json(200 if gate is not None else 404, {"gate": name})
+            return
         if self.path == "/__control/reset":
             with lock:
                 plan["openai"].clear()
@@ -167,8 +178,19 @@ class Handler(BaseHTTPRequestHandler):
         n = next_number()
         action = next_action(route)
         t0 = time.time()
+        gate = None
+        if action.get("do") == "gate":
+            name = action["gate"]
+            gate = threading.Event()
+            with lock:
+                gates[name] = gate
         record({"n": n, "route": route, "phase": "arrival", "planned": action.get("do"),
                 "planned_ms": action.get("ms"), "time": t0})
+        if gate is not None:
+            released = gate.wait(action["seconds"])
+            with lock:
+                del gates[name]
+            action = {"do": "ok"} if released else {"do": "status", "code": 504}
         if action.get("do") == "delay":
             time.sleep(action.get("ms", 0) / 1000.0)
             action = action.get("then", {"do": "ok"})
