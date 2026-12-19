@@ -1,5 +1,60 @@
 # Upgrades
 
+## 0.7.0 — Listener 1.7.0 on Signal 18.0.0 and Ethos Zero 52.0.1; the greetings test is rewritten
+
+Tests Listener 1.7.0 (ad9aad6), a repin with no behaviour or Matrix format change
+(`listener-state-v5` as before). What moved (short revisions):
+
+- listener 1.7.0 (`listener-wire`, `listener-memory`, `listener-emission`, `listener-place`) ad9aad6
+  from 752e60e; listener-library 0.7.0 f547979; signal-listener 1.3.0 73758a4;
+  meta-signal-listener 1.5.0 c91bf08;
+- signal 18.0.0 1ba7c85 (was f8483cd, 16.0.0); nexus 0.18.0, nexus-exchange 0.12.0 and
+  nexus-serving 0.13.0 b066d9d (were 7708f8f); translator 0.14.0 6c878ba (was ec49803), the one
+  translator in the graph;
+- ethos-zero 52.0.1 ffd49c2 in the lock (was 41.0.0 ab7a180), through the Listener crates' builds;
+  datom-codec (f95ddde) and protos (e1d7e96) stay. The lock holds one of each.
+
+What breaks, for a reader of this suite: nothing outside it. In Rust:
+
+- `examples/emission_probe.rs` builds `Emission::Listen(Listen { .. })`; the request type was
+  `Listen_Data`. Its datoms are unchanged.
+- `tests/greetings.rs` read the removed per-file `DIGEST` constants 36 times and is rewritten on
+  the per-type API; see below. No scenario in `tests/scenarios.rs` or `tests/kernel_refusals.rs`
+  changed.
+
+`tests/greetings.rs`, what each test guards now:
+
+- Each socket greets with the digest of its contract, so a peer of another contract is refused.
+  `Greeting::GREETING` of each `Input` is the `Input`'s `Contracted::CONTRACT_DIGEST` composed with
+  its `Output`'s. The test assembles every `Input` and `Output` of `signal_listener`,
+  `meta_signal_listener`, `public_call` and `meta_call` from its own declaration's digest (pinned
+  from the released generator output) composed, in order, with the `CONTRACT_DIGEST` of each type it
+  names, and compares the result with the generated type and with the pinned greeting. The library's
+  Nexus import is checked through `Failing`, which names `nexus::Unobserved`. A new test shows that
+  reordering or leaving out an import, and leaving out the `Output`, move the digest.
+- A change to a nested contract moves the outer greeting. A digest moved by one bit at
+  `signal_listener::NoAudio` moves the public socket alone; at `meta_signal_listener::Set`, the meta
+  socket alone; at `Caller` or `UserId`, both sockets and neither payload contract; at
+  `listener_library::JobId`, both sockets and both payload contracts.
+- The pinned released values: the public socket -5043136483466147078, the meta socket
+  -2920581376316143318, `signal_listener::Input` -1569205468408666484 and
+  `meta_signal_listener::Input` -7638580118882624245. The Listener 1.6.0 values of the two sockets
+  (-7415158400981011105 and -2282774610039219633) are refused, as the 1.5.0 ones still are.
+
+Not kept, because it no longer exists under per-type digests: the composition of one whole file's
+`DIGEST` from the file digests it imports (`listener_library::DIGEST` composed with `nexus::DIGEST`,
+a payload's with the library's, a socket's with the translator's). No type carries a file digest now;
+a type's digest composes only the types its declaration names, and the test follows exactly that.
+Two properties of the old chain are covered at the type level only: that the library reaches the
+Nexus (`Failing`), and that a change in the library reaches both sockets (`JobId`).
+
+Greetings before and after (the socket values before are this suite's previous pins; the inner ones are as Listener 1.7.0's UPGRADES gives them): public -7415158400981011105 to
+-5043136483466147078; meta -2282774610039219633 to -2920581376316143318; `signal_listener::Input`
+-8043733157025412056 to -1569205468408666484; `meta_signal_listener::Input` 8103736016778172113 to
+-7638580118882624245.
+
+To upgrade: the suite's pins are those of Listener 1.7.0; a later Listener repins them together.
+
 ## 0.6.0 — Listener 1.6.0 effective settings at Admit, Matrix format 5
 
 The durable scenarios distinguish a job's captured settings from the current

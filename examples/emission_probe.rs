@@ -1,4 +1,4 @@
-use listener_emission::{Emission, Listen_Data, Listening_Data, Outcome};
+use listener_emission::{Emission, Listen, Listening_Data, Outcome};
 use listener_library::*;
 use nexus_serving::{EmissionLane, Emitting, Unobserved};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
@@ -27,7 +27,7 @@ fn main() -> ExitCode {
         .parse::<usize>()
         .expect("emission frame capacity");
     let outcome: Result<Outcome, Unobserved> = lane.emit(
-        &Emission::Listen(Listen_Data {
+        &Emission::Listen(Listen {
             program: Program(value("SECRET_PROGRAM")),
             live_location: LiveLocation { directory, job_id },
             live_format: LiveFormat {
