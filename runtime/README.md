@@ -31,14 +31,11 @@ PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/
 
 ## The rig's words
 
-Listener 1.3.x keeps the words of its notifications in its Configuration, as a `Wording`: phrases of
-parts, each fixed words (`Said.«…»`) or a slot the Nexus fills (`JobSlot`, `BackendSlot`,
-`FailureSlot`, `DetailSlot`, `StatusSlot`). The rig's `config_datom` ends with one, `RIG_WORDING` in
-`rig/rig.py` (`make_wording`, `reworded`, `wording_datom`, `phrase_said`). Each phrase begins `rig:` and, apart from
-its slots, names itself: a recording-interrupted notice is `rig: Interrupted` with the body
-`rig: job <id> interrupted: rig: MicrophoneLost`, a refused address is `rig: AddressRefused`, a
-service status `rig: ServiceStatus 500`. A notification found in the fixture's log is therefore matched
-to the phrase that made it; scenarios that change the words use the prefix `rig2:`.
+The Translator is started with a file of words. The rig writes its own, `words.datom` in the scenario's
+directory (`words` and `set_words` in `rig/rig.py`): each title and each sentence begins `rig:` and names what
+happened, so a refused address is said as `rig: fixture AddressRefused` and an interrupted recording as
+`rig: recording MicrophoneLost`. A notification found in the fixture's log is therefore matched to the one
+sentence that made it; a scenario that changes the words uses the prefix `rig2:`.
 
 ## How the stack is launched
 
@@ -56,8 +53,9 @@ the Nexus executable no argument, so the rig writes it as a one-line wrapper in 
 private `pair/` directory, `exec env -i <the Nexus's environment> <bin>/listener-nexus '<Startup>'`,
 the Startup being `Create.{ <capacity> <configuration> }` or `Open.<capacity>`. The wrapper
 carries the Nexus's own environment (and, for the recording-edge scenarios, the `LD_PRELOAD`
-interposer), so neither reaches the launcher or the Translator. The translator executable is
-`<bin>/listener-translator`.
+interposer), so neither reaches the launcher or the Translator. The Translator's executable is a
+wrapper too: it execs `<bin>/listener-translator` with the words file, after a sleep when the scenario starts
+it late.
 
 A running pair has four sockets in `<runtime>`: `listener.sock` and `listener-meta.sock` (the
 Nexus's), `listener-translator.sock` and `listener-meta-translator.sock` (the Translator's two text
@@ -117,7 +115,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `ordering_asrecorded` | A second recording begins during the first transcription; AsRecorded delivers in recording order |
 | `ordering_asready` | Both recordings are delivered; readiness order is observed, not asserted |
 | `configure_recording_snapshot` | Hold an admitted job at its first Opus header sync, configure before Began, and verify provider fields and secret-program selection for the old and next job |
-| `configure_admitted_snapshot` | Configure while the first job is transcribing. The old paste-to-copy still finishes using the old programs, deadline and wording; the next job uses the replacement programs, hits the shorter deadline and says the new words |
+| `configure_admitted_snapshot` | Configure while the first job is transcribing. The old paste-to-copy still finishes using the old programs and deadline; the next job uses the replacement programs, hits the shorter deadline and says the new words |
 | `configure_sequence_snapshot` | An old AsRecorded job waits behind unfinished hearing even after Configure.Sequence.AsReady; a new AsReady job passes it; the old job drains once when eligible |
 | `blocker` | Jobs waiting behind an occupied claim drain in recording order once the blocker is released |
 | `failure` | Fallback after HTTP 500, exhaustion keeps audio and Retranscribe answers `Retranscribed.Transcribed.{ «text» Copied }` and copies the text, zero candidates (`Retranscribed.Untranscribed.[]`), non-loopback HTTP refused, malformed reply, missing credential |
@@ -129,15 +127,13 @@ and the subscriber's frames. The rig never reads the store file.
 | `recall_after_unanswered_paste` | An explicit RecallJob and an explicit Recall each hand the retained text to the desk exactly once; a restart between them adds none |
 | `restart_drains_later_jobs` | The Waiting job behind an unanswered claim is delivered once after the open; the settled job is not replayed |
 | `restart_hearing` | The Nexus is killed mid-transcription and the pair is started again: Open re-hears the job and delivers once; the stale reply adds nothing |
-| `recovery_waits_for_translator` | The same recovery, with the Translator started late (a wrapper in `pair/` sleeps `TRANSLATOR_DELAY_SECONDS`, then execs it): the Nexus holds its recovery emissions until the Translator's socket listens, so the job is delivered once, is not Failed, and no notification carries the rig's Unsubmitted phrase (Listener 1.2.3). It judges the recovered job's one paste and the exit status of every client call; the re-hear reaches the service only after the Translator is up. It does not read the stored tries, which Jobs and History do not show |
+| `recovery_waits_for_translator` | The same recovery, with the Translator started late (a wrapper in `pair/` sleeps `TRANSLATOR_DELAY_SECONDS`, then execs it): the Nexus holds its recovery emissions until the Translator's socket listens, so the job is delivered once, is not Failed, and no notification says it was Unsubmitted (Listener 1.2.3). It judges the recovered job's one paste and the exit status of every client call; the re-hear reaches the service only after the Translator is up. It does not read the stored tries, which Jobs and History do not show |
 | `recovery_stopped_while_waiting` | The pair is started with the Translator very late and stopped while the Nexus still waits for it; on the next start the job B that waited behind the job A in hearing is delivered (and A before it), once each, not skipped as Kept |
 | `recovery_claims_wait_for_bind` | Listener 1.3.2: nothing is claimed before the Translator is bound. A job B that waits behind a paste A that was in flight when the Nexus was killed is not claimed by the next start's recovery while the Translator is still unbound; the pair is stopped during that wait and started again, and B's text is delivered once, A's not replayed (on 1.3.1 recovery claimed B at once and the next start settled it Kept, so B was never delivered) |
-| `audio_source_lost` | The private audio server (pipewire-pulse and pipewire of the private graph) is killed mid-capture: the job leaves Recording on its own within a few seconds, with no Cancel; one recording-interrupted notification carries the rig's microphone-lost phrase; the audio recorded before the loss is transcribed and delivered once; with the graph started again the next Begin begins a new job that records and delivers |
-| `wording_set_round_trip` | `Configure.Wording` sets the whole wording; Configuration reads it back as it was set, and again after the Nexus restarts |
-| `wording_applies_to_next_notification` | Words changed while the Nexus runs are the words of the next notification, application name included; earlier notifications are not said again |
-| `wording_renders_typed_failures` | A failure is rendered with the configured phrase of its arm: a status slot, a detail slot from the world (the paste program's exit), and a phrase without a slot |
-| `wording_refuses_unfillable_slots` | Six phrases each holding a slot their context cannot fill are refused as InvalidValue and leave the Configuration byte for byte as it was; a wording whose slots fit is accepted |
-| `create_refuses_unfillable_wording` | A Create that brings in such a phrase ends the pair before it binds its sockets and makes no store |
+| `audio_source_lost` | The private audio server (pipewire-pulse and pipewire of the private graph) is killed mid-capture: the job leaves Recording on its own within a few seconds, with no Cancel; one notification says the recording was interrupted, its microphone lost; the audio recorded before the loss is transcribed and delivered once; with the graph started again the next Begin begins a new job that records and delivers |
+| `words_changed_while_running` | The words file is changed while the Listener runs: the next notification is in the new words, application name included; earlier ones are not said again |
+| `words_say_what_happened` | What happened is typed and its sentence is found by its name: a status, what a program said, a cause without a detail, and one the file has no sentence for, said by its name |
+| `words_unreadable_refuse_start` | A Translator that cannot read its words ends the pair before it binds its sockets |
 | `partial_capture` | The Nexus is killed mid-recording: the file fails `opusinfo` before Open, is repaired on Open, and its text is delivered once |
 | `cancel_capture_failure` | A missing source is refused; Cancel keeps job and audio; Retranscribe answers its text, copied, and its refusals |
 | `retention_audio`, `retention_text` | Audio and text expire independently; expired audio is removed at the next start; expired text is not recallable |
@@ -152,9 +148,9 @@ and the subscriber's frames. The rig never reads the store file.
 | `begin_while_recording_end_when_idle` | Listener 2.2.0: `End` with nothing recording answers `Ended.Unchanged` and leaves no job; `Begin` and `BeginCustom` while a job records answer `Begun.Unchanged` and `CustomBegun.Unchanged`, start no job and leave the first recording going (both its utterances reach the kept audio); `End` then answers `Ended.Ended.<id>` of that first job, which is delivered once; a further `End` answers `Ended.Unchanged` |
 | `levels_stream` | Listener 2.2.0: `Levels` opened during a recording with sound playing answers `Level.Opened.<n>` and then at least three `Level.Changed.<n>` lines, one every configured level interval (50 ms in the rig), some with n above 0, none above 1000 |
 | `retranscribe_copies_only` | Listener 1.5.0: a job delivered by paste is retranscribed; `Retranscribe` answers when the job settles, `Retranscribed.Transcribed.{ «text» Copied }` (the rig's `RetranscriptionDelivery` is `Copied`); the text reaches the copy program once, the paste program is not run for it, the copy notice is shown, the job goes Transcribing again and ends Delivered (the subscriber's frames); `Configure.RetranscriptionDelivery.Pasted` then makes the next retranscription a paste, answered `… Pasted }` |
-| `nothing_heard` | Listener 1.5.0: a backend answers with an empty text (`{"do":"empty"}` in the HTTP fixture): a fresh dictation ends Failed, the failed try is notified with the rig's `rig: NothingHeard` phrase, exhaustion is notified, nothing is pasted or copied and the audio is kept; `Retranscribe` of that job answers `Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]`; once the service hears words the next retranscription answers `Transcribed` and is copied alone |
+| `nothing_heard` | Listener 1.5.0: a backend answers with an empty text (`{"do":"empty"}` in the HTTP fixture): a fresh dictation ends Failed, the failed try is notified as `rig: fixture NothingHeard`, exhaustion is notified, nothing is pasted or copied and the audio is kept; `Retranscribe` of that job answers `Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]`; once the service hears words the next retranscription answers `Transcribed` and is copied alone |
 | `slow_retranscription` | Listener 1.5.0: the fixture backend answers a retranscription only 80 s after it is asked, past the rig's admission deadline (the 70 s frame deadline of the pair launcher; the backend's own timeout is 160 s here). With Listener 1.5.0 the answer still arrives, after about 80 s, and no try fails on the way. The checks hold whatever the client sees: the Listener answers `Jobs` meanwhile with the job Transcribing, the client returns, the backend is asked once, and the job ends Delivered by copy alone, once. What the client saw (the answer, when, or its failure) is the scenario's observation `what the client saw of the slow Retranscribe` |
-| `emission_sessions` | Run by `emissions/direct.py`, not by `scenarios.py`: the pair is started with only the realtime fixture, and the probe sends `Listen` emissions straight to `listener-translator.sock`. It judges reopen with identical replay, out-of-order completions joined in stream order, exact minimum padding of the final short span, a silent tail not sent, the stall and deadline failures, a dropped caller closing the provider connection, a stalled handshake, a whole silent span sent nowhere, missing audio, and a missing directory (`missing_directory`: a Listen whose live directory does not exist, a fresh path under the probe's own private root, never created: it must answer `FAILURE\tLiveAudioUnreadable`, exit 3, within 1.0 s, with no new `connected` row in the realtime fixture's log; Listener 1.3.4 answered `StreamStalled` after the stall with one connection). Its observations, the measured seconds and connection count of `missing_directory` among them, are in `emission_sessions.json` |
+| `emission_sessions` | Run by `emissions/direct.py`, not by `scenarios.py`: the pair is started with only the realtime fixture, and the probe sends `Hear` emissions of a running recording straight to `listener-translator.sock`. It judges reopen with identical replay, out-of-order completions joined in stream order, exact minimum padding of the final short span, a silent tail not sent, the stall and deadline failures, a dropped caller closing the provider connection, a stalled handshake, a whole silent span sent nowhere, missing audio, and a missing directory (`missing_directory`: a hearing whose live directory does not exist, a fresh path under the probe's own private root, never created: it must answer `FAILURE\tLiveAudioUnreadable`, exit 3, within 1.0 s, with no new `connected` row in the realtime fixture's log; Listener 1.3.4 answered `StreamStalled` after the stall with one connection). Its observations, the measured seconds and connection count of `missing_directory` among them, are in `emission_sessions.json` |
 
 ## Isolation
 
@@ -177,11 +173,11 @@ Build the independent sender with `cargo build --features datom --examples` in t
 repository. For the full suite, set `EMISSION_PROBE` to that executable. The probe is given the
 translator's socket (`EMISSION_SOCKET`), the lane timeout (`EMISSION_TIMEOUT_SECONDS`, set in
 `emissions/direct.py`) and the frame capacity (`EMISSION_FRAME_CAPACITY`, the rig's
-`FRAME_CAPACITY_BYTES`) beside its `Listen` fields. Also
+`FRAME_CAPACITY_BYTES`) beside the fields of its hearing. Also
 set `PRIVATE_CAPTURE_CHECK` to the sibling `private_capture` executable: the recording
 preflight decodes the actual meta reply and checks its typed server and source. To
 run only its loopback session checks, name `emission_sessions` on the same
-command. This case sends Listen directly to the real translator of a pair: no recording
+command. This case sends its emissions directly to the real translator of a pair: no recording
 or audio server is opened. Its observations are in `emission_sessions.json`; for
 `missing_directory` they are `missing_directory` (exit and answer) and `missing_directory_oracle`
 (`answered_seconds`, the seconds from starting the probe to its answer; `new_connections`, the

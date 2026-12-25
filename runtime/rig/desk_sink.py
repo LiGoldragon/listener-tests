@@ -63,6 +63,7 @@ def main():
             "text": text, "bytes": len(data), "planned": planned})
     if planned == "fail":
         append({"event": "exit", "kind": KIND, "seq": seq, "pid": os.getpid(), "status": 3})
+        sys.stderr.write("planned failure")
         sys.exit(3)
     if planned == "gate":
         if forks():

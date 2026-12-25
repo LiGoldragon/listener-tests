@@ -112,14 +112,11 @@ class Direct:
         return process
 
     def listen(self, job, timeout=4, shortest=0):
-        """Start a Listen the way the Nexus does: the job's live pcm exists before the Listen.
+        """Start a hearing the way the Nexus does: the job's live pcm exists before it is asked for.
 
-        Listener's Nexus makes a job's live pcm before it sends the Listen and erases it only when
-        the job is heard or cancelled. For Listener 1.3.3 and later a Listen whose pcm is missing
-        has therefore been withdrawn, and the Translator answers LiveAudioUnreadable at once; it
-        no longer waits for the file to appear. A direct emission client must do what the Nexus
-        does, so the pcm comes first and is empty until the case writes into it. Only the case
-        that tests a missing file starts its Listen with `probe`, without a pcm.
+        The Nexus erases that file only when the job is heard or cancelled, so a hearing whose pcm is
+        missing has been withdrawn, and the Translator answers LiveAudioUnreadable at once. Only the
+        case that tests a missing file starts its hearing with `probe`, without a pcm.
         """
         (self.live / (job + ".pcm")).touch()
         return self.probe(job, timeout, shortest)
@@ -267,8 +264,7 @@ def checks(direct):
     wait_for(lambda: events("handshake-peer-closed"))
 
     direct.plan("normal", ["unexpected"])
-    # A whole, maximum-length silent span is deliberately not transmitted.
-    # It is a completed empty transcript, not a failed backend attempt.
+    # A whole, maximum-length silent span is deliberately not transmitted: nothing was heard.
     before_quiet = len(events("commit"))
     job = "0" * 32
     process = direct.listen(job)
@@ -335,13 +331,16 @@ def checks(direct):
                          absent_oracle["answered_seconds"] < 1.0 and
                          absent_oracle["new_connections"] == 0 and
                          absent_oracle["directory_still_absent"])
-    deadline = (3, "FAILURE\tLiveDeadlineReached")
-    stall = (3, "FAILURE\tStreamStalled")
+    # A session that ends before it heard anything leaves the whole recording to the next backend.
+    unheard = ("PARTIAL\tIncomplete { failure: %s, segment_result_vector: [Remaining(SamplePosition "
+               "{ sample_rate: SampleRate(48000), first: First(0) })] }")
+    deadline = (6, unheard % "LiveDeadlineReached")
+    stall = (6, unheard % "StreamStalled")
     return 0 if all((ordered, reopened, replayed_identically, minimum_exact,
                      silent_tail_dropped,
                      result["drop_caller"],
                      result["stall"][:2] == stall, result["deadline"][:2] == deadline,
-                     result["handshake"][:2] == deadline, result["quiet"][:2] == (0, "HEARD"),
+                     result["handshake"][:2] == deadline, result["quiet"][:2] == (3, "FAILURE\tNothingHeard"),
                      result["silence_commits"] == 0, result["missing_audio"][:2] ==
                      (3, "FAILURE\tLiveAudioUnreadable"),
                      missing_directory)) else 1

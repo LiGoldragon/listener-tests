@@ -1,4 +1,7 @@
-use listener_emission::{Emission, Listen_Data, Listening_Data, Outcome};
+use listener_emission::{
+    Emission, First, Hear_Data, Hearing_Data, Live_Data, Outcome, SamplePosition, SegmentResult,
+    Sound,
+};
 use listener_library::*;
 use nexus_serving::{EmissionLane, Emitting, Unobserved};
 use std::{path::PathBuf, process::ExitCode, time::Duration};
@@ -27,13 +30,16 @@ fn main() -> ExitCode {
         .parse::<usize>()
         .expect("emission frame capacity");
     let outcome: Result<Outcome, Unobserved> = lane.emit(
-        &Emission::Listen(Listen_Data {
+        &Emission::Hear(Hear_Data {
             program: Program(value("SECRET_PROGRAM")),
-            live_location: LiveLocation { directory, job_id },
-            live_format: LiveFormat {
-                sample_rate: SampleRate(48_000),
-                channels: Channels::Mono,
-            },
+            sound: Sound::Live(Live_Data {
+                live_location: LiveLocation { directory, job_id },
+                live_format: LiveFormat {
+                    sample_rate: SampleRate(48_000),
+                    channels: Channels::Mono,
+                },
+                stall: Stall(Seconds(1)),
+            }),
             backend: Backend {
                 backend_name: BackendName("fixture-live".into()),
                 protocol: Protocol::OpenAiRealtimeTranscription(Streaming {
@@ -55,24 +61,25 @@ fn main() -> ExitCode {
                 longest: Longest(Seconds(10)),
                 joiner: Joiner(Text(" | ".into())),
             },
-            stall: Stall(Seconds(1)),
             reopenings: Reopenings(2),
-            sample_position_option: None,
+            segment_result_vector: vec![SegmentResult::Remaining(SamplePosition {
+                sample_rate: SampleRate(48_000),
+                first: First(0),
+            })],
         }),
         timeout,
         capacity,
     );
     match outcome {
-        Ok(Outcome::Listening(Listening_Data::Heard(heard))) => {
+        Ok(Outcome::Hearing(Hearing_Data::Heard(heard))) => {
             println!("HEARD\t{}", heard.text.0);
             ExitCode::SUCCESS
         }
-        Ok(Outcome::Listening(Listening_Data::Failure(failure))) => {
-            // The failure is typed since Listener 1.3.0: it prints as its arm, with no words of its own.
+        Ok(Outcome::Hearing(Hearing_Data::Failure(failure))) => {
             println!("FAILURE\t{failure:?}");
             ExitCode::from(3)
         }
-        Ok(Outcome::Listening(Listening_Data::Partial(partial))) => {
+        Ok(Outcome::Hearing(Hearing_Data::Partial(partial))) => {
             println!("PARTIAL\t{partial:?}");
             ExitCode::from(6)
         }

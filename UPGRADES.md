@@ -1,5 +1,21 @@
 # Upgrades
 
+## 0.8.0 — Listener 1.8.0: the words in a file of the Translator's, four emissions, Matrix format 6
+
+- `Cargo.toml`: the Listener at 7f8a500, listener-library 029082f, signal-listener 0ddc91b,
+  meta-signal-listener 12ba4ce. `listener-memory` has no `datom` feature any more.
+- Rust: the Configuration has neither words nor a text budget. The tests of words, of slots, of the budget, of
+  the form of a path and of the stores older than format 5 are gone, with their fixtures and the two writers;
+  one test opens a store Listener 1.6.0 wrote and reads it back whole. `emission_probe` sends `Hear` with a
+  running sound in place of `Listen`.
+- `tests/greetings.rs`: LIBRARY_OWN -7946450610123692157, META_OWN 6102498376176586376, RELEASE_PUBLIC
+  6642126839534260771, RELEASE_META 2099557519810760923; the previous release's are -7415158400981011105 and
+  -2282774610039219633.
+- Runtime rig: the Translator is started through a wrapper that gives it `words.datom`, a file of whole
+  sentences that name what happened (`rig: fixture ServiceStatus 500`). `words_changed_while_running`,
+  `words_say_what_happened` and `words_unreadable_refuse_start` stand in for the five scenarios of the wording
+  kept as a setting. `runtime/memory-candidate.sh` is gone: a Cargo `--config` patch does the same.
+
 ## 0.6.0 — Listener 1.6.0 effective settings at Admit, Matrix format 5
 
 The durable scenarios distinguish a job's captured settings from the current

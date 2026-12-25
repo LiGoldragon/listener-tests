@@ -99,6 +99,7 @@ DBUS_ADDR = "unix:path=" + DBUS_SOCK
 DESK = os.path.join(RUN, "desk")
 FX = os.path.join(RUN, "fx")
 KEY_FILE = os.path.join(FX, "expected-key")
+WORDS = os.path.join(RUN, "words.datom")  # the words the Translator is started with
 LOGS = os.path.join(RUN, "logs")
 RECEIPTS = os.path.join(RUN, "receipts.jsonl")  # this scenario's own receipts
 WS_CONTROL = os.path.join(FX, "ws-control.json")
@@ -187,6 +188,7 @@ class Rig:
             f.write("{ %s }\n" % PLACE)
         with open(KEY_FILE, "w") as f:
             f.write(KEY + "\n")
+        self.set_words(words())
         with open(os.path.join(DESK, "desk-control.json"), "w") as f:
             json.dump({"paste": "ok", "copy": "ok"}, f)
         with open(os.path.join(FX, "notify-mode"), "w") as f:
@@ -272,6 +274,12 @@ class Rig:
             fifo = os.path.join(DESK, "gate-" + kind)
             if not os.path.exists(fifo):
                 os.mkfifo(fifo)
+
+    def set_words(self, text):
+        """Replace the words file, which the Translator reads at its start and for every notice."""
+        with open(WORDS + ".new", "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        os.replace(WORDS + ".new", WORDS)
 
     def set_notify(self, mode):
         with open(os.path.join(FX, "notify-mode"), "w") as f:
@@ -392,25 +400,21 @@ class Rig:
         return path, startup
 
     def translator_executable(self, delay_seconds):
-        """The Translator executable the launcher is given. Without a delay it is the Translator itself.
-        With one it is a wrapper in the scenario's private pair/ directory that sleeps and then execs the
-        Translator, its arguments and standard input untouched: the Translator binds its sockets that
-        much later than the Nexus, and the process is named listener-transl* only after the exec."""
-        translator = os.path.join(BIN, "listener-translator")
-        if delay_seconds is None:
-            return translator
-        directory = os.path.join(RUN, "pair")
-        os.makedirs(directory, exist_ok=True)
-        path = os.path.join(directory, "translator-%d.sh" % self.pair_starts)
+        """Write the Translator executable the launcher is given: a wrapper too, since the launcher
+        passes it no argument and the file of its words is its argument. With a delay it sleeps first:
+        the Translator binds its sockets that much later than the Nexus, and the process is named
+        listener-transl* only after the exec."""
+        path = os.path.join(RUN, "pair", "translator-%d.sh" % self.pair_starts)
         with open(path, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\nsleep %s\nexec %s \"$@\"\n" % (delay_seconds, shlex.quote(translator)))
+            f.write("#!/bin/sh\nsleep %s\nexec %s %s\n" % (
+                delay_seconds or 0, shlex.quote(os.path.join(BIN, "listener-translator")), shlex.quote(WORDS)))
         os.chmod(path, 0o755)
         return path
 
-    def pair_argv(self, nexus_executable, translator_executable=None):
+    def pair_argv(self, nexus_executable, translator_executable):
         place = "{ %s %s %s }" % (PLACE, RUNTIME, STATE)
         return [os.path.join(BIN, "listener-pair"), place, nexus_executable,
-                translator_executable or os.path.join(BIN, "listener-translator")] + [str(n) for n in LAUNCH_INTEGERS]
+                translator_executable] + [str(n) for n in LAUNCH_INTEGERS]
 
     @staticmethod
     def socket_identities():
@@ -661,115 +665,40 @@ class Rig:
 
 # ---------- the rig's own words ----------
 #
-# Listener 1.3.0 keeps the words of its notifications in its Configuration, as a Wording: a phrase
-# is parts, each fixed words or a slot the Nexus fills when it renders. The rig does not use the
-# words Listener 1.2.0 showed. Each phrase of its own begins with "rig:" and, apart from its slots,
-# names what it is, so a notification found in the notification fixture's log is matched to the
-# one phrase that made it. Scenarios that change the words give the replacement phrases another
-# prefix ("rig2:") and set them with `Configure.Wording`.
-
-class Slot(str):
-    """A slot of a phrase: the Nexus fills it when it renders the phrase."""
-
-
-JOB, BACKEND, FAILURE, DETAIL, STATUS = (Slot(name) for name in
-                                         ("JobSlot", "BackendSlot", "FailureSlot", "DetailSlot", "StatusSlot"))
-
-# The members of each part of a Wording, in the order the datom holds them (listener-library's
-# ethos, `Wording`).
-NOTICE_ORDER = ("BackendFailed", "Exhausted", "TextCopied", "PasteFailed", "CopyFailed", "KeepFailed",
-                "Interrupted")
-FAILURE_ORDER = (
-    "ProgramUnstarted", "ProgramWithoutInput", "ProgramUnobserved", "TextUnsupplied", "ProgramEnded",
+# The Translator is started with a file of words. The rig's own say, after their prefix, what
+# happened and by its name, so a notification found in the notification fixture's log is matched to
+# the one sentence that made it.
+BACKEND_CAUSES = (
     "KeyUnsupplied", "AudioUnreadable", "DeadlineReached", "AddressRefused", "ModelInvalid",
-    "ExchangeIncomplete", "ServiceStatus", "ResponseMalformed", "LiveUnsupported", "FormatInvalid",
-    "StallInvalid", "ReopeningsInvalid", "LiveAudioUnreadable", "LiveAddressRefused",
-    "LiveEventMalformed", "StreamStalled", "LiveDeadlineReached", "ServiceClosedOpening",
-    "ServiceClosedSegments", "SessionRejected", "Network", "Service", "RuntimeUnbuilt",
-    "BusUnreachable", "NotificationFailed", "NotificationUnidentified", "Described", "NothingHeard")
-UNOBSERVED_ORDER = ("Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
-INTERRUPTION_ORDER = ("MicrophoneLost", "Unwritable", "Gap")
-# The failures that carry a Detail (words from the world) and the one that carries a status: the
-# only slots their phrases can fill.
-DETAIL_FAILURES = frozenset(("ProgramUnstarted", "ProgramUnobserved", "TextUnsupplied", "ProgramEnded",
-                             "Network", "Service", "RuntimeUnbuilt", "BusUnreachable",
-                             "NotificationFailed", "Described"))
-STATUS_FAILURES = frozenset(("ServiceStatus",))
+    "ExchangeIncomplete", "ServiceStatus", "ResponseMalformed", "LiveUnsupported", "LiveAudioUnreadable",
+    "LiveAddressRefused", "LiveEventMalformed", "LiveDeadlineReached", "StreamStalled",
+    "ServiceClosedOpening", "ServiceClosedSegments", "SessionRejected", "Network", "Service",
+    "RuntimeUnbuilt", "NothingHeard", "Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
+DESKTOP_CAUSES = ("ProgramEnded", "Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
+INTERRUPTION_CAUSES = ("MicrophoneLost", "Unwritable", "Gap")
+DETAILED_CAUSES = ("ServiceStatus", "Network", "Service", "RuntimeUnbuilt", "ProgramEnded")
 
 
-def _failure_phrase(arm, prefix):
-    if arm in DETAIL_FAILURES:
-        return ["%s %s " % (prefix, arm), DETAIL]
-    if arm in STATUS_FAILURES:
-        return ["%s %s " % (prefix, arm), STATUS]
-    return ["%s %s" % (prefix, arm)]
-
-
-def make_wording(prefix="rig:", application=None):
-    """A Wording of the rig's, as plain data: {"application": words, "notices": {name: (summary, body)},
-    "failures": {arm: phrase}, "unobserved": {name: phrase}, "interruptions": {name: phrase}}. A phrase is
-    a list of parts, a str (fixed words) or a Slot. Every phrase begins with the prefix."""
-    return {
-        "application": application or ("%s Listener" % prefix),
-        "notices": {
-            "BackendFailed": (["%s BackendFailed" % prefix],
-                              ["%s backend " % prefix, BACKEND, " failed: ", FAILURE]),
-            "Exhausted": (["%s Exhausted" % prefix], ["%s job " % prefix, JOB, " exhausted"]),
-            "TextCopied": (["%s TextCopied" % prefix], ["%s job " % prefix, JOB, " copied"]),
-            "PasteFailed": (["%s PasteFailed" % prefix], ["%s job " % prefix, JOB, " paste: ", FAILURE]),
-            "CopyFailed": (["%s CopyFailed" % prefix], ["%s job " % prefix, JOB, " copy: ", FAILURE]),
-            "KeepFailed": (["%s KeepFailed" % prefix], ["%s job " % prefix, JOB, " keep: ", FAILURE]),
-            "Interrupted": (["%s Interrupted" % prefix],
-                            ["%s job " % prefix, JOB, " interrupted: ", FAILURE]),
-        },
-        "failures": {arm: _failure_phrase(arm, prefix) for arm in FAILURE_ORDER},
-        "unobserved": {name: ["%s %s" % (prefix, name)] for name in UNOBSERVED_ORDER},
-        "interruptions": {name: ["%s %s" % (prefix, name)] for name in INTERRUPTION_ORDER},
-    }
-
-
-RIG_WORDING = make_wording("rig:")
-
-
-def reworded(wording, **changes):
-    """A copy of a wording with phrases replaced: reworded(w, failures={"ServiceStatus": [...]},
-    notices={"Exhausted": (summary, body)}, application="words")."""
-    new = {key: (dict(value) if isinstance(value, dict) else value) for key, value in wording.items()}
-    for key, value in changes.items():
-        if key == "application":
-            new[key] = value
-        else:
-            new[key].update(value)
-    return new
-
-
-def phrase_datom(parts):
-    """A phrase as a datom: `[ Said.«words» JobSlot ... ]`."""
-    return "[ %s ]" % " ".join(str(part) if isinstance(part, Slot) else "Said.«%s»" % part for part in parts)
-
-
-def wording_datom(wording):
-    """The datom of a Wording: `{ «application» <notices> <failures> <unobserved> <interruptions> }`."""
-    notices = " ".join("{ %s %s }" % (phrase_datom(wording["notices"][name][0]),
-                                      phrase_datom(wording["notices"][name][1])) for name in NOTICE_ORDER)
-    failures = " ".join(phrase_datom(wording["failures"][arm]) for arm in FAILURE_ORDER)
-    unobserved = " ".join(phrase_datom(wording["unobserved"][name]) for name in UNOBSERVED_ORDER)
-    interruptions = " ".join(phrase_datom(wording["interruptions"][name]) for name in INTERRUPTION_ORDER)
-    return "{ «%s» { %s } { %s } { %s } { %s } }" % (wording["application"], notices, failures, unobserved,
-                                                    interruptions)
-
-
-def phrase_said(parts, **fills):
-    """What a phrase says once its slots are filled: phrase_said(p, job="j", status=500)."""
-    names = {JOB: "job", BACKEND: "backend", FAILURE: "failure", DETAIL: "detail", STATUS: "status"}
-    return "".join(str(fills[names[part]]) if isinstance(part, Slot) else part for part in parts)
+def words(prefix="rig:", **sentences):
+    """The words file: each title and each sentence begins with the prefix. A sentence given by its
+    cause's name stands for the one made here; one given as None is left out."""
+    def told(title, causes, subject):
+        said = {cause: "%s %s %s%s" % (prefix, subject, cause, " {detail}" if cause in DETAILED_CAUSES else "")
+                for cause in causes}
+        said.update({cause: text for cause, text in sentences.items() if cause in said})
+        return "{ «%s %s» ⦃ %s ⦄ }" % (prefix, title, " ".join(
+            "%s.«%s»" % (cause, text) for cause, text in said.items() if text is not None))
+    return "{ «%s Listener» %s { «%s Exhausted» «%s nothing heard» } { «%s Copied» «%s copied» } %s %s %s }" % (
+        prefix, told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix, prefix, prefix,
+        told("PasteFailed", DESKTOP_CAUSES, "paste"), told("CopyFailed", DESKTOP_CAUSES, "copy"),
+        told("RecordingInterrupted", INTERRUPTION_CAUSES, "recording"))
 
 
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
                  delivery="Pasted", retranscription_delivery="Copied", sequence="AsRecorded",
                  audio_kept="Forever", text_kept="Forever",
                  live=False, live_dir=None, stall=5, reopenings=3,
-                 start_deadline=2, desktop_deadline=5, live_shortest=0, wording=None,
+                 start_deadline=2, desktop_deadline=5, live_shortest=0,
                  live_chunk=100, backend_timeout=20):
     protocol = ("OpenAiRealtimeTranscription.{ 24000 %d %d }" % (live_chunk, live_shortest) if live
                 else "OpenAiTranscription")
@@ -784,16 +713,13 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
     return (
         "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
         "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "
-        "{ 65536 32 } "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
-        "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } "
-        "%s }"
+        "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } }"
     ) % (" ".join(backends), " ".join(order_list), delivery, retranscription_delivery, sequence,
          audio_kept, text_kept,
          source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),
          os.path.join(HERE, "bin", "read-key"), audio_dir, live_dir or os.path.join(audio_dir, "live"),
-         stall, reopenings, start_deadline, desktop_deadline, server,
-         wording_datom(wording or RIG_WORDING))
+         stall, reopenings, start_deadline, desktop_deadline, server)
 
 
 def make_wav(name, ids):

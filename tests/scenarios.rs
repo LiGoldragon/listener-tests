@@ -11,7 +11,7 @@ use tempfile::TempDir;
 mod support;
 use support::*;
 
-// The Matrix store's own file name. Listener 1.1.0's file, `listener.memory`, sits beside it.
+// The store's own file name.
 const STORE: &str = "listener.matrix";
 fn definition(directory: &TempDir) -> MemoryDefinition {
     MemoryDefinition {
@@ -50,7 +50,6 @@ fn delivery_with_settings(ready: Ready, configuration: &Configuration) -> Next {
         paste_program: configuration.paste_program.clone(),
         copy_program: configuration.copy_program.clone(),
         desktop_deadline: configuration.desktop_deadline,
-        wording: configuration.wording.clone(),
     })
 }
 
@@ -1264,8 +1263,6 @@ fn admit_freezes_capture_hearing_and_desktop_settings_until_delivery() {
     apply(&memory, Set::AddTerm(term("before")));
     let before = settings(&memory);
     let old = start(&memory, "old", 1);
-    let mut wording = before.wording.clone();
-    wording.application_name = ApplicationName(Words(Text("new application".into())));
     let mut recording = before.recording_settings.clone();
     recording.sample_rate = SampleRate(24000);
     let mut segmenting = before.segmenting.clone();
@@ -1281,7 +1278,6 @@ fn admit_freezes_capture_hearing_and_desktop_settings_until_delivery() {
         Set::PasteProgram(Program("/fixture/new-paste".into())),
         Set::CopyProgram(Program("/fixture/new-copy".into())),
         Set::DesktopDeadline(DesktopDeadline(Seconds(11))),
-        Set::Wording(wording),
         Set::Sequence(Sequence::AsReady),
         Set::StartDeadline(StartDeadline(Seconds(4))),
         Set::RecordingSettings(recording),
@@ -1963,7 +1959,7 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
 
 // RC13 coverage: AudioLocation Datom identity. Catches a Datom spelling that carries a second
 // job identity beside the location, a location rebuilt from the current AudioDirectory, and a
-// textual Forget that does not reach the job whose original directory it names.
+// Forget that does not reach the job whose original directory it names.
 #[cfg(feature = "datom")]
 #[test]
 fn datom_spells_an_audio_location_once_with_its_original_directory() {
@@ -1979,12 +1975,10 @@ fn datom_spells_an_audio_location_once_with_its_original_directory() {
     );
     apply(&memory, Set::AudioKept(Retention::Days(Days(0))));
     assert_eq!(
-        decode::<Output>("Pruned.[ { «/fixture/audio-before» first } ]").unwrap(),
-        observe(&memory, Input::Prune, 10)
+        observe(&memory, Input::Prune, 10),
+        Output::Pruned(vec![spelled.clone()])
     );
-    let forget: Input = decode("Forget.[ { «/fixture/audio-before» first } ]").unwrap();
-    assert_eq!(forget, Input::Forget(vec![spelled]));
-    execute(&memory, forget, 10, None);
+    execute(&memory, Input::Forget(vec![spelled]), 10, None);
     assert_eq!(
         job(&memory.inspect().unwrap(), "first").audio,
         Audio::Erased
@@ -2049,20 +2043,6 @@ fn configured(sequence: Sequence, backends: &[&str], order: &[&str]) -> Configur
         order: Order(order.iter().map(|text| name(text)).collect()),
         ..configuration(sequence)
     }
-}
-// A configuration with one path or recording Set applied, written independently of the
-// producer's Set handling.
-fn configured_with(mut configuration: Configuration, set: &Set) -> Configuration {
-    match set.clone() {
-        Set::PasteProgram(program) => configuration.paste_program = PasteProgram(program),
-        Set::CopyProgram(program) => configuration.copy_program = CopyProgram(program),
-        Set::SecretProgram(program) => configuration.secret_program = SecretProgram(program),
-        Set::AudioDirectory(directory) => configuration.audio_directory = AudioDirectory(directory),
-        Set::RecordingSettings(settings) => configuration.recording_settings = settings,
-        Set::Wording(wording) => configuration.wording = wording,
-        other => panic!("no fixture for {other:?}"),
-    }
-    configuration
 }
 fn overriding(names: &[&str]) -> Input {
     Input::Admit(Options {
@@ -2642,12 +2622,6 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
         change(&mut settings);
         Set::RecordingSettings(settings)
     };
-    let budget = |steps: i64, depth: i64| {
-        Set::Budget(TextBudget {
-            node_limit: NodeLimit(steps),
-            depth_limit: DepthLimit(depth),
-        })
-    };
     let timed = |seconds: i64| {
         Set::Backend(Backend {
             timeout: Timeout(Seconds(seconds)),
@@ -2662,9 +2636,6 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
         Set::TextKept(Retention::Days(Days(-1))),
         timed(0),
         timed(-30),
-        budget(0, 64),
-        budget(1024, 0),
-        budget(-1, 64),
         recording(|settings| settings.sample_rate = SampleRate(12345)),
         recording(|settings| settings.capture_fragment_bytes = CaptureFragmentBytes(0)),
         recording(|settings| settings.capture_fragment_bytes = CaptureFragmentBytes(3)),
@@ -2700,7 +2671,6 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
         Set::AudioKept(Retention::Days(Days(0))),
         Set::TextKept(Retention::Days(Days(0))),
         timed(1),
-        budget(1, 1),
         recording(|settings| settings.encoding_complexity = EncodingComplexity(10)),
         recording(|settings| settings.expected_packet_loss = ExpectedPacketLoss(100)),
         Set::PasteProgram(Program("/fixture/paste-two".into())),
@@ -2718,13 +2688,6 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
     let configuration = settings(&memory);
     assert_eq!(configuration.history_length, HistoryLength(0));
     assert_eq!(
-        configuration.budget,
-        Budget(TextBudget {
-            node_limit: NodeLimit(1),
-            depth_limit: DepthLimit(1),
-        })
-    );
-    assert_eq!(
         configuration.paste_program,
         PasteProgram(Program("/fixture/paste-two".into()))
     );
@@ -2739,115 +2702,6 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
     assert_eq!(
         configuration.audio_directory,
         AudioDirectory(Directory("/fixture/audio-two".into()))
-    );
-}
-
-// RC6: configured paths are lexically absolute and nonempty without NUL; Pulse names are
-// nonempty without NUL; nothing else is required of either. Each refused value is refused on
-// create (nothing made) and atomically on Set. Catches a relative or empty path accepted, a
-// NUL accepted, a path canonicalized or probed on the host (a nonexistent or non-canonical
-// absolute path refused, or stored rewritten), and an invented Pulse syntax that refuses a
-// nonempty name.
-#[test]
-fn paths_must_be_absolute_and_pulse_names_nonempty_without_nul_on_create_and_set() {
-    let accepted_paths = [
-        "/",
-        "/nonexistent/listener/fixture",
-        "/fixture/a/../b",
-        "/fixture//double",
-        "/fixture/with space",
-    ];
-    let refused_paths = [
-        "", "relative", "./paste", "../paste", "~/paste", "/pa\0ste", "\0",
-    ];
-    let path_sets: [fn(&str) -> Set; 4] = [
-        |text| Set::PasteProgram(Program(text.into())),
-        |text| Set::CopyProgram(Program(text.into())),
-        |text| Set::SecretProgram(Program(text.into())),
-        |text| Set::AudioDirectory(Directory(text.into())),
-    ];
-    let accepted_names = ["listener", "Listener Fixture", "not:a//pulse name", "x"];
-    let refused_names = ["", "list\0ener"];
-    let base = configuration(Sequence::AsReady).recording_settings;
-    let named = |text: &str| {
-        Set::RecordingSettings(RecordingSettings {
-            pulse_application_name: PulseApplicationName(text.into()),
-            ..base.clone()
-        })
-    };
-    let served = |text: &str| {
-        Set::RecordingSettings(RecordingSettings {
-            pulse_server: PulseServer::Named(AudioServerAddress(text.into())),
-            ..base.clone()
-        })
-    };
-    let mut refused: Vec<Set> = Vec::new();
-    for set in path_sets {
-        refused.extend(refused_paths.iter().map(|text| set(text)));
-    }
-    refused.extend(refused_names.iter().map(|text| named(text)));
-    refused.extend(refused_names.iter().map(|text| served(text)));
-    let mut accepted: Vec<Set> = Vec::new();
-    for set in path_sets {
-        accepted.extend(accepted_paths.iter().map(|text| set(text)));
-    }
-    accepted.extend(accepted_names.iter().map(|text| named(text)));
-    accepted.extend(
-        [
-            "unix:/run/user/1000/pulse/native",
-            "tcp:localhost:4713",
-            "localhost",
-        ]
-        .iter()
-        .map(|text| served(text)),
-    );
-
-    let directory = TempDir::new().unwrap();
-    let refused_create = directory.path().join("refused").join("state.matrix");
-    for set in &refused {
-        assert!(
-            matches!(
-                definition_at(&refused_create)
-                    .create(configured_with(configuration(Sequence::AsReady), set)),
-                Err(Error::InvalidConfiguration)
-            ),
-            "{set:?}"
-        );
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
-    }
-    let mut memory = create(&directory, Sequence::AsReady);
-    capture(&memory, "kept", 1, "kept text");
-    let before = memory.inspect().unwrap();
-    for set in &refused {
-        assert_eq!(
-            observe(&memory, Input::Apply(set.clone()), 2),
-            Output::Applying(Applying::InvalidValue),
-            "{set:?}"
-        );
-    }
-    drop(memory);
-    memory = reopen(&directory);
-    assert_eq!(memory.inspect().unwrap(), before);
-    for set in accepted {
-        let expected = configured_with(settings(&memory), &set);
-        apply(&memory, set.clone());
-        drop(memory);
-        memory = reopen(&directory);
-        assert_eq!(settings(&memory), expected, "{set:?}");
-        let accepted_create = directory.path().join("accepted").join("state.matrix");
-        let created = definition_at(&accepted_create)
-            .create(configured_with(configuration(Sequence::AsReady), &set))
-            .unwrap();
-        assert_eq!(
-            settings(&created),
-            configured_with(configuration(Sequence::AsReady), &set)
-        );
-        drop(created);
-        std::fs::remove_dir_all(directory.path().join("accepted")).unwrap();
-    }
-    assert_eq!(
-        job(&memory.inspect().unwrap(), "kept").audio,
-        Audio::Kept(Directory("/fixture/audio-before".into()))
     );
 }
 
@@ -3988,26 +3842,21 @@ fn live_stream_samples_precede_end_marker() {
     assert!(end.is_file());
 }
 
-// Store files the previous Listeners wrote, committed as bytes (fixtures/README.md). A test
-// copies one into a directory of its own as `listener.memory`, the name those Listeners gave
-// it, and opens `listener.matrix` beside it.
-fn written_store(fixture: &str) -> (TempDir, std::path::PathBuf) {
+// A store Listener 1.6.0 wrote, committed as bytes (fixtures/README.md), in a directory of its own.
+fn written_store() -> TempDir {
     let directory = TempDir::new().unwrap();
-    let legacy = directory.path().join("listener.memory");
     std::fs::copy(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("fixtures")
-            .join(fixture)
-            .join("listener.memory"),
-        &legacy,
+            .join("fixtures/listener-1.6.0")
+            .join(STORE),
+        directory.path().join(STORE),
     )
     .unwrap();
-    (directory, legacy)
+    directory
 }
 
-// The configuration the Listener 1.1.0 store was written with, spelled out here on its own: the
-// 1.1.0 writer (fixtures/README.md) wrote it with 1.1.0's types, this is the current types'
-// reading of it. 1.1.0 kept no words, so the upgrade gives it the words 1.2.0 showed.
+// What 1.6.0 wrote into it, spelled out here in the current types: the words and the text budget
+// it also held have no place in them.
 fn written_configuration() -> Configuration {
     Configuration {
         backend_vector: vec![Backend {
@@ -4015,7 +3864,7 @@ fn written_configuration() -> Configuration {
             protocol: Protocol::OpenAiRealtimeTranscription(Streaming {
                 sample_rate: SampleRate(24000),
                 chunk: Chunk(Milliseconds(100)),
-                shortest: Shortest(Milliseconds(100)),
+                shortest: Shortest(Milliseconds(120)),
             }),
             service_address: ServiceAddress("wss://realtime.invalid".into()),
             model_name: ModelName("m".into()),
@@ -4025,11 +3874,10 @@ fn written_configuration() -> Configuration {
             timeout: Timeout(Seconds(13)),
         }],
         order: Order(vec![BackendName("realtime".into())]),
-        delivery: Delivery::Kept,
-        // What an upgraded store takes (`upgrade/retranscription-1.5.datom`).
+        delivery: Delivery::Pasted,
         retranscription_delivery: RetranscriptionDelivery(Delivery::Copied),
         sequence: Sequence::AsRecorded,
-        audio_kept: AudioKept(Retention::Forever),
+        audio_kept: AudioKept(Retention::Days(Days(7))),
         text_kept: TextKept(Retention::Forever),
         term_vector: vec![Term("Listener".into())],
         kilobits: Kilobits(24),
@@ -4046,58 +3894,33 @@ fn written_configuration() -> Configuration {
             longest: Longest(Seconds(30)),
             joiner: Joiner(Text(" ".into())),
         },
-        stall: Stall(Seconds(5)),
+        stall: Stall(Seconds(6)),
         reopenings: Reopenings(3),
         start_deadline: StartDeadline(Seconds(2)),
         desktop_deadline: DesktopDeadline(Seconds(5)),
-        budget: Budget(TextBudget {
-            node_limit: NodeLimit(1024),
-            depth_limit: DepthLimit(64),
-        }),
         recording_settings: RecordingSettings {
             pulse_server: PulseServer::Default,
             pulse_application_name: PulseApplicationName("fixture".into()),
-            sample_rate: SampleRate(48000),
-            channels: Channels::Mono,
-            capture_fragment_bytes: CaptureFragmentBytes(3840),
-            capture_buffer_bytes: CaptureBufferBytes(15360),
-            pending_pcm_frames: PendingPcmFrames(9600),
-            opus_frame_duration: OpusFrameDuration::TwentyMilliseconds,
-            opus_application: OpusApplication::Voice,
-            bitrate_control: BitrateControl::Variable,
-            encoding_complexity: EncodingComplexity(5),
-            audio_signal: AudioSignal::Voice,
-            audio_bandwidth: AudioBandwidth::Fullband,
-            discontinuous_transmission: DiscontinuousTransmission::Disabled,
-            forward_error_correction: ForwardErrorCorrection::Disabled,
-            expected_packet_loss: ExpectedPacketLoss(0),
-            page_packets: PagePackets(1),
-            audio_durability: AudioDurability::SyncEachPage,
-            gap_handling: GapHandling::Interrupt,
-            level_interval: LevelInterval(Milliseconds(50)),
+            ..configuration(Sequence::AsRecorded).recording_settings
         },
-        wording: wording_1_2(),
     }
 }
 
-// Everything the 1.1.0 writer did, read back: job "kept" (an admit at 100, interrupted at 101,
-// heard at 102 with three tries) and job "imported" (an import at 103 of a text from 90), the
-// delivery claim the hearing left on "kept", and the configuration. `Unanswered` was variant 1
-// of the old `Unobserved` and is variant 2 now: it must come back as `Unanswered`, not as the
-// `Rejected` the same byte would read as.
 fn written_record() -> listener_memory::state::Record {
-    use listener_memory::state::{
-        DeliveryClaim, DesktopSettings, ImportedText, Job, JobSettings, Record,
-    };
+    use listener_memory::state::{DeliveryClaim, ImportedText, Job, JobSettings, Record};
     let configuration = written_configuration();
     let realtime = || BackendName("realtime".into());
+    let tried = |failing| Try {
+        backend_name: realtime(),
+        failing,
+    };
     Record {
         job_vector: vec![
             Job {
                 job_id: JobId("kept".into()),
                 moment: Moment(100),
                 state: State::Waiting,
-                delivery: Delivery::Kept,
+                delivery: Delivery::Pasted,
                 backend_name_vector: vec![realtime()],
                 transcript_vector: vec![Transcript {
                     backend_name: BackendName("file".into()),
@@ -4105,19 +3928,9 @@ fn written_record() -> listener_memory::state::Record {
                     text: Text("kept text".into()),
                 }],
                 try_vector: vec![
-                    Try {
-                        backend_name: realtime(),
-                        failing: Failing::Unobserved(nexus::Unobserved::Unanswered),
-                    },
-                    Try {
-                        backend_name: realtime(),
-                        failing: Failing::Unobserved(nexus::Unobserved::Unsubmitted),
-                    },
-                    Try {
-                        backend_name: realtime(),
-                        // 1.1.0 kept the failure as prose; the upgrade keeps its words as `Described`.
-                        failing: Failing::Failure(Failure::Described(Detail("closed".into()))),
-                    },
+                    tried(Failing::Unobserved(nexus::Unobserved::Unanswered)),
+                    tried(Failing::Unobserved(nexus::Unobserved::Unsubmitted)),
+                    tried(Failing::Failure(Failure::ServiceStatus(503))),
                 ],
                 handing_option: None,
                 audio: Audio::Kept(Directory("/a".into())),
@@ -4128,19 +3941,16 @@ fn written_record() -> listener_memory::state::Record {
                 recording_settings: configuration.recording_settings.clone(),
                 imported_text: ImportedText(None),
                 job_settings_option: Some(JobSettings {
-                    backend_vector: vec![configuration.backend_vector[0].clone()],
+                    backend_vector: configuration.backend_vector.clone(),
                     term_vector: configuration.term_vector.clone(),
                     segmenting: configuration.segmenting.clone(),
                     stall: configuration.stall,
                     reopenings: configuration.reopenings,
                     secret_program: configuration.secret_program.clone(),
                     sequence: configuration.sequence.clone(),
-                    desktop_settings: DesktopSettings {
-                        paste_program: configuration.paste_program.clone(),
-                        copy_program: configuration.copy_program.clone(),
-                        desktop_deadline: configuration.desktop_deadline,
-                        wording: configuration.wording.clone(),
-                    },
+                    paste_program: configuration.paste_program.clone(),
+                    copy_program: configuration.copy_program.clone(),
+                    desktop_deadline: configuration.desktop_deadline,
                 }),
             },
             Job {
@@ -4164,227 +3974,17 @@ fn written_record() -> listener_memory::state::Record {
     }
 }
 
-// The scenario the port must prove: a store a Listener 1.1.0 wrote is opened by the current
-// Listener and read back whole, the 1.1.0 file is left as it was, and the second open reads the
-// engine's own record: the state changed between the two opens is what the second open reads,
-// where a second import of the 1.1.0 row would bring back the two jobs only.
+// A store of the format before this one is opened, and all but its words and its text budget is
+// read back whole; what is changed after that open is what the next open reads. Catches a field
+// read at another's place, a job, a try or the claim lost, and an upgrade done over again.
 #[test]
-fn a_store_written_by_listener_1_1_0_is_opened_and_read_back_whole() {
-    let (directory, legacy) = written_store("listener-1.1.0");
-    let before = std::fs::read(&legacy).unwrap();
-    assert!(!directory.path().join(STORE).exists());
-
-    let memory = definition(&directory).open().unwrap();
+fn a_store_written_by_listener_1_6_0_is_opened_and_read_back_whole() {
+    let directory = written_store();
+    let memory = reopen(&directory);
     assert_eq!(memory.inspect().unwrap(), written_record());
-    assert_eq!(memory.path().unwrap(), directory.path().join(STORE));
-    assert!(directory.path().join(STORE).is_file());
-    assert_eq!(std::fs::read(&legacy).unwrap(), before);
-
     import(&memory, "later", 200, "later text");
     let changed_record = memory.inspect().unwrap();
     assert_eq!(changed_record.job_vector.len(), 3);
     drop(memory);
-
-    let reopened = definition(&directory).open().unwrap();
-    assert_eq!(reopened.inspect().unwrap(), changed_record);
-    drop(reopened);
-    // The 1.1.0 file is never written: not by the first open, the change, or the second open.
-    assert_eq!(std::fs::read(&legacy).unwrap(), before);
-}
-
-// A store is created beside nothing: with a 1.1.0 file there, it already exists.
-#[test]
-fn create_beside_a_listener_1_1_0_store_is_refused_and_writes_nothing() {
-    let (directory, legacy) = written_store("listener-1.1.0");
-    let before = std::fs::read(&legacy).unwrap();
-    assert!(matches!(
-        definition(&directory).create(configuration(Sequence::AsReady)),
-        Err(Error::StoreAlreadyExists)
-    ));
-    assert!(!directory.path().join(STORE).exists());
-    assert_eq!(std::fs::read(&legacy).unwrap(), before);
-}
-
-// RC1: two first opens of one 1.1.0 store at once leave exactly one winner. The other is
-// refused as StoreHeld while the winner holds the store, and the winner holds the upgraded
-// record: both jobs and the configuration the 1.1.0 file carried. Catches an upgrade that lets
-// both opens import the row and copy the file, so that one replaces the other's matrix or both
-// report success, and a loser that alters the winner's record.
-#[test]
-fn two_first_opens_of_one_listener_1_1_0_store_leave_one_winner_with_the_whole_record() {
-    let (directory, legacy) = written_store("listener-1.1.0");
-    let before = std::fs::read(&legacy).unwrap();
-    let barrier = std::sync::Barrier::new(2);
-    // Both results are kept until the end, so that the winner holds its lock for as long as
-    // the other open can ask for it.
-    let results: Vec<Result<listener_memory::Memory, Error>> = std::thread::scope(|scope| {
-        let opens: Vec<_> = (0..2)
-            .map(|_| {
-                scope.spawn(|| {
-                    barrier.wait();
-                    definition(&directory).open()
-                })
-            })
-            .collect();
-        opens.into_iter().map(|open| open.join().unwrap()).collect()
-    });
-    let (won, refused): (Vec<_>, Vec<_>) = results.iter().partition(|result| result.is_ok());
-    assert_eq!(won.len(), 1);
-    assert!(matches!(refused[0], Err(Error::StoreHeld)));
-    assert!(directory.path().join(STORE).is_file());
-    assert_eq!(
-        won[0].as_ref().unwrap().inspect().unwrap(),
-        written_record()
-    );
-    drop(results);
-    assert_eq!(std::fs::read(&legacy).unwrap(), before);
-}
-
-// RC1: an upgrade the open refuses is not remembered. A schema-2 file without the 1.1.0 row is
-// refused as MissingRecord and leaves no Matrix copy; once the file is replaced by a corrected
-// one, the next open reads it afresh and imports both jobs. Catches a refused open that leaves
-// the engine's copy behind, so that the retry opens the empty copy and never reads the
-// corrected file.
-#[test]
-fn a_refused_upgrade_is_retried_from_a_corrected_listener_1_1_0_file() {
-    let directory = TempDir::new().unwrap();
-    let legacy = directory.path().join("listener.memory");
-    let matrix = directory.path().join(STORE);
-    drop(Engine::open(EngineOpen::new(&legacy, SchemaVersion::new(2))).unwrap());
-    let refused = definition(&directory).open();
-    assert!(
-        matches!(refused, Err(Error::MissingRecord)),
-        "{:?}",
-        refused.err()
-    );
-    assert!(!matrix.exists());
-    assert!(legacy.exists());
-
-    let (_fixture, corrected) = written_store("listener-1.1.0");
-    std::fs::copy(&corrected, &legacy).unwrap();
-    let memory = definition(&directory).open().unwrap();
-    assert_eq!(memory.inspect().unwrap(), written_record());
-    assert!(matrix.is_file());
-}
-
-// A store a Listener 1.0.x wrote (kernel schema 1), a store of a later kernel schema and a
-// 1.1.0-shaped store whose row is not a Listener record are each refused: the open reports an
-// error, leaves the file byte for byte as it was, and leaves no Matrix copy that the next open
-// would trust over the file. A 1.0.x store must pass through Listener 1.1.0 first. The files
-// are the bytes the writer made (fixtures/README.md).
-#[test]
-fn a_schema_one_future_or_malformed_store_is_refused_and_left_byte_for_byte_unchanged() {
-    for fixture in ["schema-one", "future-schema", "malformed-row"] {
-        let (directory, legacy) = written_store(fixture);
-        let before = std::fs::read(&legacy).unwrap();
-        for _ in 0..2 {
-            assert!(
-                definition(&directory).open().is_err(),
-                "{fixture} was not refused"
-            );
-            assert_eq!(std::fs::read(&legacy).unwrap(), before, "{fixture}");
-            assert!(!directory.path().join(STORE).exists(), "{fixture}");
-        }
-        assert!(
-            matches!(
-                definition(&directory).create(configuration(Sequence::AsReady)),
-                Err(Error::StoreAlreadyExists)
-            ),
-            "{fixture}"
-        );
-        assert_eq!(std::fs::read(&legacy).unwrap(), before, "{fixture}");
-        assert!(!directory.path().join(STORE).exists(), "{fixture}");
-    }
-}
-
-// Listener 1.3.0 keeps the Nexus's words in its configuration. A Wording set whole is stored whole,
-// read back as it was set, and still there after a reopen. Catches a Set that is applied but not
-// kept, a wording that is read back changed or in part, and one that is lost with the process.
-#[test]
-fn a_wording_set_is_stored_whole_and_survives_a_reopen() {
-    let directory = TempDir::new().unwrap();
-    let memory = create(&directory, Sequence::AsReady);
-    assert_eq!(settings(&memory).wording, wording());
-    let changed = wording_changed();
-    assert_ne!(changed, wording());
-    apply(&memory, Set::Wording(changed.clone()));
-    assert_eq!(
-        settings(&memory),
-        configured_with(
-            configuration(Sequence::AsReady),
-            &Set::Wording(changed.clone())
-        )
-    );
-    drop(memory);
-    let reopened = reopen(&directory);
-    assert_eq!(settings(&reopened).wording, changed);
-}
-
-// A phrase holds only the slots its context can fill: a job in a status phrase, a detail in a
-// job's notification, and the rest of `unfillable_wordings`. A Create or a Set that brings one in
-// is refused as InvalidValue and leaves nothing behind. Catches a validation that covers a Set
-// but not a Create (or the reverse), covers some phrases and not others, or refuses after the
-// store has been written.
-#[test]
-fn a_wording_with_a_slot_its_phrase_cannot_fill_is_refused_on_create_and_on_set() {
-    let directory = TempDir::new().unwrap();
-    let refused_create = directory.path().join("refused").join("state.matrix");
-    for (what, unfillable) in unfillable_wordings() {
-        let result = definition_at(&refused_create).create(configured_with(
-            configuration(Sequence::AsReady),
-            &Set::Wording(unfillable),
-        ));
-        assert!(matches!(result, Err(Error::InvalidConfiguration)), "{what}");
-        assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 0);
-    }
-    let memory = create(&directory, Sequence::AsReady);
-    capture(&memory, "kept", 1, "kept text");
-    let before = memory.inspect().unwrap();
-    for (what, unfillable) in unfillable_wordings() {
-        assert_eq!(
-            observe(&memory, Input::Apply(Set::Wording(unfillable)), 2),
-            Output::Applying(Applying::InvalidValue),
-            "{what}"
-        );
-    }
-    drop(memory);
-    assert_eq!(reopen(&directory).inspect().unwrap(), before);
-}
-
-#[cfg(feature = "datom")]
-fn decode_whole<T: datom_codec::Composing>(text: &str) -> Result<T, datom_codec::Error> {
-    use datom_codec::{Actualizing, Budget, Potential};
-    Potential::<T>::from(text).actualize(&mut Budget {
-        remaining: 100_000,
-        reader: 100_000_usize.try_into().unwrap(),
-        depth: 0,
-        maximum_depth: 64,
-    })
-}
-
-// The words Listener 1.2.0 showed are kept as a datom beside Listener's upgrade, and a store from
-// before the words were kept takes them. This reads the same file here and compares it with the
-// words written out in this repository, so the datom, the Set that carries a wording, and the
-// words the upgraded stores above are compared with each agree.
-#[cfg(feature = "datom")]
-#[test]
-fn datom_spells_a_wording_and_the_words_1_2_0_showed_are_the_upgrade_datom() {
-    // The file is the words as 1.2.0 showed them, ending the failure wording at its last phrase
-    // then; the Wording since 1.5.0 ends it with the nothing-heard phrase the upgrade adds
-    // (`upgrade/nothing-heard-1.5.datom`), written in here at that place.
-    let old = include_str!("../fixtures/wording-1.2.datom").trim();
-    assert!(decode_whole::<Wording>(old).is_err());
-    let ending = "  }\n  {\n    [ Said.«The translator could not be reached.» ]";
-    assert_eq!(old.matches(ending).count(), 1);
-    let frozen = &old.replace(
-        ending,
-        &format!("    [ Said.«No speech was heard in the audio.» ]\n{ending}"),
-    );
-    assert_eq!(decode_whole::<Wording>(frozen).unwrap(), wording_1_2());
-    let set: meta_signal_listener::Input =
-        decode_whole(&format!("Configure.Wording.{frozen}")).unwrap();
-    assert_eq!(
-        set,
-        meta_signal_listener::Input::Configure(Set::Wording(wording_1_2()))
-    );
+    assert_eq!(reopen(&directory).inspect().unwrap(), changed_record);
 }
