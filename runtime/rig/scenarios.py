@@ -139,7 +139,7 @@ def record(rig, name, ids, hold=None, label=None):
     wav = make_wav(rig, "utt-%s.wav" % name, ids)
     dur = wav_seconds(wav)
     rc, out, err = rig.listener("Begin", label=(label or name) + ":start")
-    if rc != 0 or not out.startswith("Begun.Began."):
+    if rc != 0 or not out.startswith("Begun.JobId."):
         return {"error": (rc, out, err)}
     jid = out.rsplit(".", 1)[1]
     t_began = time.time()
@@ -172,7 +172,7 @@ def record(rig, name, ids, hold=None, label=None):
 def record_file(rig, wav, label):
     """Record one already-synthetic file through the same private graph."""
     rc, out, err = rig.listener("Begin", label=label + ":start")
-    if rc != 0 or not out.startswith("Begun.Began."):
+    if rc != 0 or not out.startswith("Begun.JobId."):
         return {"error": (rc, out, err)}
     began_wall = time.time()
     jid = out.rsplit(".", 1)[1]
@@ -255,14 +255,12 @@ def s_private_source_guard(rig, c):
     c.ok("private daemon has exactly one synthetic monitor and no hardware source",
          listed.returncode == 0 and len(sources) == 1 and info["source"] in sources[0], sources)
     expected_socket = "unix:%s" % A.paths(R.PA)["sock"]
-    # Datom's serializer may emit the Named socket as a bare path when it has
-    # no delimiters; accept the canonical wire spelling and its quoted form.
-    expected_server = ("Named.«%s»" % expected_socket, expected_socket)
+    expected_server = "AudioServerAddress.%s" % expected_socket
     c.ok("recording config names the private socket exactly",
-         any(spelling in cfg for spelling in expected_server),
+         expected_server in cfg.split(),
          {"expected": expected_server, "configuration": cfg})
     c.ok("recording config names its only source and contains no Default source/server",
-         "Named.fixture.monitor" in cfg and " Default " not in cfg, cfg)
+         "SourceName.fixture.monitor" in cfg and " Default " not in cfg, cfg)
     env = A.client_env(R.PA, {"PULSE_SERVER":"unix:/host/forbidden", "XDG_RUNTIME_DIR":"/host/forbidden", "PATH":os.environ["PATH"]})
     c.ok("private client environment overwrites foreign audio endpoints",
          env["PULSE_SERVER"] == "unix:" + A.paths(R.PA)["sock"] and env["XDG_RUNTIME_DIR"] == A.paths(R.PA)["runtime"], env)
@@ -278,8 +276,8 @@ def s_live_capture_artifacts(rig, c):
     c.ok("independent reference capture connects to private graph", A.await_capture(R.PA, timeout=10))
     wav = make_wav(rig, "live.wav", [2, 8])
     rc, out, err = rig.listener("Begin", label="live:start")
-    c.ok("live recording begins", rc == 0 and out.startswith("Begun.Began."), (out, err))
-    if rc != 0 or not out.startswith("Begun.Began."):
+    c.ok("live recording begins", rc == 0 and out.startswith("Begun.JobId."), (out, err))
+    if rc != 0 or not out.startswith("Begun.JobId."):
         reference_recorder.kill(); return
     jid = out.rsplit(".", 1)[1]
     live_dir = os.path.join(R.AUDIO, "live"); pcm=os.path.join(live_dir,jid+".pcm"); end=os.path.join(live_dir,jid+".end")
@@ -288,7 +286,7 @@ def s_live_capture_artifacts(rig, c):
     before_end = os.path.getsize(pcm) if os.path.exists(pcm) else 0
     rc2, out2, err2 = rig.listener("End", label="live:end")
     reference_recorder.send_signal(signal.SIGINT); reference_recorder.wait(timeout=10)
-    c.ok("stop answers immediately", rc2 == 0 and out2 == "Ended.Ended."+jid, (out2,err2))
+    c.ok("stop answers immediately", rc2 == 0 and out2 == "Ended.JobId."+jid, (out2,err2))
     deadline=time.time()+10
     while time.time()<deadline and not os.path.exists(end): time.sleep(.05)
     c.ok("end mark appears only after stop and after raw samples", before_end>0 and os.path.isfile(end) and os.path.getsize(pcm)>=before_end,
@@ -308,7 +306,7 @@ def s_live_capture_artifacts(rig, c):
 def s_happy_openai(rig, c):
     stack(rig)
     r = record(rig, "happy", [3, 7, 12], label="happy")
-    c.ok("Begin began and End ended", "error" not in r and r["end"] == "Ended.Ended." + r["job"], r)
+    c.ok("Begin began and End ended", "error" not in r and r["end"] == "Ended.JobId." + r["job"], r)
     jid = r["job"]
     state = wait_job_gone_or_failed(rig, jid)
     c.ok("job delivered and retired from Jobs", state == "gone", state)
@@ -377,15 +375,15 @@ def s_ordering(rig, c, sequence):
     b_start = time.time()
     rc, out, err = rig.listener("Begin", label="second:start")
     b_started_after = round(time.time() - b_start, 3)
-    c.ok("second Begin begins recording while first is transcribing", out.startswith("Begun.Began.") and b_started_after < 2.0,
+    c.ok("second Begin begins recording while first is transcribing", out.startswith("Begun.JobId.") and b_started_after < 2.0,
          {"out": out, "seconds": b_started_after})
-    b_id = out.rsplit(".", 1)[1] if out.startswith("Begun.Began.") else None
+    b_id = out.rsplit(".", 1)[1] if out.startswith("Begun.JobId.") else None
     wav = make_wav(rig, "utt-second.wav", [7])
     assert A.await_capture(R.PA, timeout=10)
     A.play_cmd(R.PA, wav, background=True)
     time.sleep(max(4.0, 2.2 * wav_seconds(wav)))
     rc, out, err = rig.listener("End", label="second:end")
-    c.ok("second End ends the second recording", out == "Ended.Ended." + str(b_id), out)
+    c.ok("second End ends the second recording", out == "Ended.JobId." + str(b_id), out)
     # wait for both to drain
     end = time.time() + 45
     order = []
@@ -590,7 +588,7 @@ def s_failure(rig, c):
     rig.meta("Configure.Backend.{ gem Gemini http://127.0.0.1:%d gemini-model fixture-key en «Transcribe all words exactly as heard.» 20 }" % R.GEMINI_PORT)
     rig.meta("Configure.Order.[ fixture gem ]")
     # F4 negatives: plain HTTP to a non-loopback host is refused without a request
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://example.com:80 fixture-model fixture-key en «x» 20 }")
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://example.com:80 fixture-model fixture-key en x 20 }")
     rig.meta("Configure.Order.[ fixture ]")
     n4 = record(rig, "f4", [3], label="f4-address")
     st = wait_job_gone_or_failed(rig, n4["job"])
@@ -598,14 +596,14 @@ def s_failure(rig, c):
     address = [n for n in rig.notify_log() if "rig: fixture AddressRefused" in json.dumps(n)]
     c.ok("F4 the refusal is notified", len(address) >= 1, address)
     # F5: malformed response
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 20 }" % R.OPENAI_PORT)
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 20 }" % R.OPENAI_PORT)
     rig.set_http_plan(openai=[{"do": "malformed"}], gemini=[])
     m5 = record(rig, "f5", [5], label="f5-malformed")
     st = wait_job_gone_or_failed(rig, m5["job"])
     c.ok("F5 a malformed response fails the attempt and exhausts", st == "Failed", st)
     c.ok("F5 the malformed response is notified", len(wait_notify(rig, "rig: fixture ResponseMalformed")) >= 1)
     # F6: a missing credential: the secret program is asked for an unknown entry
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model no-such-entry en «x» 20 }" % R.OPENAI_PORT)
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model no-such-entry en x 20 }" % R.OPENAI_PORT)
     rig.set_http_plan()
     before = len(rig.http_log())
     m6 = record(rig, "f6", [9], label="f6-key")
@@ -940,12 +938,12 @@ def s_cancel_and_capture_failure(rig, c):
     cfg_ok = True
     # failed capture: an absent source is refused and the fresh job removed, leaving prior jobs as they were
     prior, _ = jobs_map(rig)
-    rig.meta("Configure.Source.Named.no-such-source")
+    rig.meta("Configure.Source.SourceName.no-such-source")
     rc, out, err = rig.listener("Begin", label="absent-source")
     c.ok("a refused start is refused as NoMicrophone", out == "Refused.NoMicrophone", out)
     after, _ = jobs_map(rig)
     c.ok("the refused start leaves no job behind", after == prior, after)
-    rig.meta("Configure.Source.Named.fixture.monitor")
+    rig.meta("Configure.Source.SourceName.fixture.monitor")
     # cancel keeps job and audio, and skips hearing
     rc, out, err = rig.listener("Begin", label="cancel:start")
     jid = out.rsplit(".", 1)[1]
@@ -1072,9 +1070,9 @@ def s_slow_subscriber_meta(rig, c):
     os.kill(sub.pid, signal.SIGSTOP)
     big = "x" * 4000
     for i in range(120):
-        rig.meta("Configure.AddTerm.«Term-%03d-%s»" % (i, big), label="flood-add")
+        rig.meta("Configure.Term.Term-%03d-%s" % (i, big), label="flood-add")
     for i in range(0, 120, 3):
-        rig.meta("Configure.RemoveTerm.«Term-%03d-%s»" % (i, big), label="flood-remove")
+        rig.meta("Configure.RemoveTerm.Term-%03d-%s" % (i, big), label="flood-remove")
     os.kill(sub.pid, signal.SIGCONT)
     time.sleep(4.0)
     sub.kill()
@@ -1228,7 +1226,7 @@ def s_subscribe_race(rig, c):
 def s_failure_limits(rig, c):
     """Backend timeout and redirect refusal, both judged by the fixture's own record."""
     stack(rig)
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 1 }" % R.OPENAI_PORT)
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 1 }" % R.OPENAI_PORT)
     rig.set_http_plan(openai=[{"do": "delay", "ms": 4000, "then": {"do": "ok"}}])
     t = record(rig, "lim-timeout", [3], label="timeout")
     st = wait_job_gone_or_failed(rig, t["job"], timeout=40)
@@ -1240,7 +1238,7 @@ def s_failure_limits(rig, c):
          notices[0].get("body") == "rig: fixture DeadlineReached" and
          0 <= notices[0]["time"] - late[0]["time"] < late[0]["planned_ms"] / 1000,
          {"arrived": late, "notified": notices})
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 20 }" % R.OPENAI_PORT)
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 20 }" % R.OPENAI_PORT)
     rig.set_http_plan(openai=[{"do": "redirect", "location": "/elsewhere"}])
     rd = record(rig, "lim-redirect", [5], label="redirect")
     st = wait_job_gone_or_failed(rig, rd["job"])
@@ -1275,7 +1273,7 @@ def s_delivery_modes(rig, c):
     rig.meta("Configure.Delivery.Pasted")
     rc, out, err = rig.listener("BeginCustom.{ Some.Copied Some.[ fixture ] }", label="custom-probe")
     c.note("BeginCustom options probe", (rc, out, err), grade="observation")
-    if out.startswith("CustomBegun.Began."):
+    if out.startswith("CustomBegun.JobId."):
         cid = out.rsplit(".", 1)[1]
         wav = make_wav(rig, "utt-dm-custom.wav", [12])
         assert A.await_capture(R.PA, timeout=10)
@@ -1316,8 +1314,8 @@ def s_refusals(rig, c):
 def s_missing_source_refused_without_fallback(rig, c):
     """A missing explicit source on the private graph never falls back to its only monitor."""
     stack(rig)
-    rc, out, err = rig.meta("Configure.Source.Named.no-such-source", label="missing-source-configure")
-    c.ok("missing source is explicitly named", rc == 0 and out.startswith("Configured.Source.Named.no-such-source"), (out, err))
+    rc, out, err = rig.meta("Configure.Source.SourceName.no-such-source", label="missing-source-configure")
+    c.ok("missing source is explicitly named", rc == 0 and out.startswith("Configured.Source.SourceName.no-such-source"), (out, err))
     before, _ = jobs_map(rig)
     rc, out, err = rig.listener("Begin", label="missing-source-toggle")
     after, _ = jobs_map(rig)
@@ -1346,8 +1344,8 @@ def s_guard_refuses_default(rig, c):
 def s_guard_refuses_external_server(rig, c):
     """A named but non-private Pulse socket is refused before Begin executes."""
     safe = R.config_datom()
-    private = "Named.«unix:%s»" % A.paths(R.PA)["sock"]
-    unsafe = safe.replace(private, "Named.«unix:/host/session/pulse/native»")
+    private = "AudioServerAddress.unix:%s" % A.paths(R.PA)["sock"]
+    unsafe = safe.replace(private, "AudioServerAddress.unix:/host/session/pulse/native")
     stack(rig, config=unsafe)
     before, _ = jobs_map(rig)
     try:
@@ -1375,7 +1373,7 @@ def s_realtime_out_of_order(rig, c):
     stack(rig, config=R.config_datom(live=True))
     rig.set_realtime_plan("out_of_order", ["first segment", "second segment", "third segment"])
     r = record(rig, "realtime-order", [3, 7], hold=6.0, label="realtime-order")
-    c.ok("live record began and ended", "error" not in r and r["end"] == "Ended.Ended." + r["job"], r)
+    c.ok("live record began and ended", "error" not in r and r["end"] == "Ended.JobId." + r["job"], r)
     state = wait_job_gone_or_failed(rig, r["job"], timeout=45)
     commits = wait_realtime(rig, "commit", 2, 5)
     completed = [x for x in rig.realtime_log() if x.get("event") == "completed"]
@@ -1542,7 +1540,7 @@ def s_realtime_partial_after_raw_failure(rig, c):
         time.sleep(1.5)
         rc, out, err = rig.listener("End", label="partial raw failure:end")
         c.ok("kept recording still stops normally",
-             rc == 0 and out == "Ended.Ended." + jid, (rc, out, err))
+             rc == 0 and out == "Ended.JobId." + jid, (rc, out, err))
         state = wait_job_gone_or_failed(rig, jid, timeout=45)
         batches = [x for x in replies(rig) if x.get("route") == "openai"]
         received = desk_received(rig, "paste")
@@ -1713,8 +1711,8 @@ def s_live_stall_fallback(rig, c):
     stack(rig, config=R.config_datom(live=True, stall=1, extra_backends=[file_backend], order=["fixture", "file"]))
     rig.set_realtime_plan("withhold", ["must not be retained"])
     rc, out, err = rig.listener("Begin", label="stall:start")
-    c.ok("stall recording begins", rc == 0 and out.startswith("Begun.Began."), (out, err))
-    if not out.startswith("Begun.Began."): return
+    c.ok("stall recording begins", rc == 0 and out.startswith("Begun.JobId."), (out, err))
+    if not out.startswith("Begun.JobId."): return
     jid = out.rsplit(".", 1)[1]
     wav = make_wav(rig, "stall.wav", [9])
     assert A.await_capture(R.PA, timeout=10)
@@ -1725,7 +1723,7 @@ def s_live_stall_fallback(rig, c):
     time.sleep(2.5)
     os.kill(nexus_pid, signal.SIGCONT)
     rc, out, err = rig.listener("End", label="stall:end")
-    c.ok("stop answers after recorder resumes", rc == 0 and out == "Ended.Ended." + jid, (out, err))
+    c.ok("stop answers after recorder resumes", rc == 0 and out == "Ended.JobId." + jid, (out, err))
     state = wait_job_gone_or_failed(rig, jid, timeout=45)
     c.ok("stalled live backend falls through to file backend after stop", state == "gone" and
          len([x for x in replies(rig) if x.get("route") == "openai"]) >= 1,
@@ -1739,14 +1737,14 @@ def s_nonblocking_next_recording(rig, c):
     stack(rig, config=R.config_datom(live=True, desktop_deadline=1))
     rig.set_realtime_plan("withhold", ["late"])
     first = record(rig, "nonblocking-first", [3], hold=3.0, label="first")
-    c.ok("second press answers Ended while hearing is unresolved", first.get("end", "").startswith("Ended.Ended."), first)
+    c.ok("second press answers Ended while hearing is unresolved", first.get("end", "").startswith("Ended.JobId."), first)
     c.note("second press-to-Ended seconds", first.get("end_call_s"))
     t = time.time(); rc, out, err = rig.listener("Begin", label="third-press"); elapsed=time.time()-t
     c.note("third press-to-Began seconds", round(elapsed, 3))
     c.ok("third press begins a new recording while first hearing remains in flight",
-         rc == 0 and out.startswith("Begun.Began."),
+         rc == 0 and out.startswith("Begun.JobId."),
          {"out": out, "err": err, "ws": rig.realtime_log()[-8:]})
-    if out.startswith("Begun.Began."):
+    if out.startswith("Begun.JobId."):
         second=out.rsplit(".",1)[1]
         rig.listener("Cancel", label="third-cancel")
         c.ok("new recording is independently cancellable", wait_job_gone_or_failed(rig, second, 5) == "Cancelled")
@@ -1758,8 +1756,8 @@ def s_cancel_disconnects_live(rig, c):
     stack(rig, config=R.config_datom(live=True, stall=20))
     rig.set_realtime_plan("withhold", ["never"])
     rc, out, err=rig.listener("Begin", label="cancel-live:start")
-    c.ok("live capture starts", out.startswith("Begun.Began."), (out,err))
-    if not out.startswith("Begun.Began."): return
+    c.ok("live capture starts", out.startswith("Begun.JobId."), (out,err))
+    if not out.startswith("Begun.JobId."): return
     jid=out.rsplit(".",1)[1]
     # Voiced audio for longer than the wait below, so that it is still being recorded when Cancel is sent.
     wav=make_wav(rig,"cancel-live.wav",[7,3,12,5,9,2]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True)
@@ -1797,8 +1795,8 @@ def s_cancel_while_opening(rig, c, chunk_ms=100, hold=OPENING_HOLD):
     rig.set_realtime_plan("normal", ["never"], session_updated_hold=hold)
     c.note("streaming chunk milliseconds", chunk_ms)
     rc, out, err = rig.listener("Begin", label="cancel-opening:start")
-    c.ok("live capture starts", out.startswith("Begun.Began."), (out, err))
-    if not out.startswith("Begun.Began."): return
+    c.ok("live capture starts", out.startswith("Begun.JobId."), (out, err))
+    if not out.startswith("Begun.JobId."): return
     jid = out.rsplit(".", 1)[1]
     # Voiced audio, so that audio would be on its way if the session were treated as open.
     wav = make_wav(rig, "cancel-opening.wav", [7, 3, 12, 5, 9, 2])
@@ -1838,8 +1836,8 @@ def s_cancel_while_opening(rig, c, chunk_ms=100, hold=OPENING_HOLD):
     c.ok("no second connection during the hold plus a second (reopenings configured at 2)",
          len(connections) == 1, {"connections": connections})
     rc, out, err = rig.listener("Begin", label="cancel-opening:next")
-    c.ok("a next Begin begins: the slot was freed", rc == 0 and out.startswith("Begun.Began."), (out, err))
-    if out.startswith("Begun.Began."):
+    c.ok("a next Begin begins: the slot was freed", rc == 0 and out.startswith("Begun.JobId."), (out, err))
+    if out.startswith("Begun.JobId."):
         rig.listener("Cancel", label="cancel-opening:next-cancel")
 
 
@@ -1848,7 +1846,7 @@ def s_streaming_crash_recovery(rig, c):
     stack(rig, config=R.config_datom(live=True))
     rig.set_realtime_plan("normal", ["recovered streaming audio"])
     rc,out,err=rig.listener("Begin",label="stream-recovery:start")
-    if not out.startswith("Begun.Began."):
+    if not out.startswith("Begun.JobId."):
         c.ok("stream recovery recording starts",False,(out,err)); return
     jid=out.rsplit(".",1)[1]; wav=make_wav(rig,"stream-recovery.wav",[12]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True); time.sleep(3)
     before=len([x for x in rig.realtime_log() if x.get("event")=="audio"])
@@ -1871,7 +1869,7 @@ def s_audio_source_lost(rig, c):
     the private graph is started again the next Begin begins a new job."""
     stack(rig)
     rc, out, err = rig.listener("Begin", label="loss:start")
-    if not c.ok("the recording begins", rc == 0 and out.startswith("Begun.Began."), (rc, out, err)):
+    if not c.ok("the recording begins", rc == 0 and out.startswith("Begun.JobId."), (rc, out, err)):
         return
     jid = out.rsplit(".", 1)[1]
     c.ok("the capture connected to the private source", A.await_capture(R.PA, timeout=10))
@@ -1925,7 +1923,7 @@ def s_audio_source_lost(rig, c):
     rig.start_pulse()
     r = record(rig, "after-loss", [7], label="after-loss")
     c.ok("the next Begin begins a new job, and End ends it",
-         "error" not in r and r["job"] != jid and r["end"] == "Ended.Ended." + r["job"], r)
+         "error" not in r and r["job"] != jid and r["end"] == "Ended.JobId." + r["job"], r)
     if "error" in r:
         return
     st = wait_job_gone_or_failed(rig, r["job"], timeout=40)
@@ -1973,14 +1971,14 @@ def s_words_say_what_happened(rig, c):
     rig.set_http_plan(openai=[{"do": "status", "code": 503}, {"do": "malformed"}])
     for name, ids in (("tf-status", [3]), ("tf-unsaid", [7])):
         wait_job_gone_or_failed(rig, record(rig, name, ids, label=name)["job"])
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://example.com:80 fixture-model fixture-key en «x» 20 }",
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://example.com:80 fixture-model fixture-key en x 20 }",
              label="typed-address")
     wait_job_gone_or_failed(rig, record(rig, "tf-address", [5], label="typed-address-job")["job"])
     wait_notify(rig, "rig: BackendFailed", count=3)
     failed = [body for title, body in said(rig) if title == "rig: BackendFailed"]
     c.ok("a status, a cause without a sentence and a cause without a detail are each said whole",
          failed == ["rig: fixture said 503 today", "ResponseMalformed", "rig: fixture AddressRefused"], failed)
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «x» 20 }"
+    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 20 }"
              % R.OPENAI_PORT, label="typed-address-restore")
     rig.set_desk(paste="fail", copy="ok")
     wait_job_gone_or_failed(rig, record(rig, "tf-detail", [9], label="typed-detail")["job"])
@@ -2013,7 +2011,7 @@ def s_begin_while_recording_and_end_when_idle(rig, c):
     before, _ = jobs_map(rig)
     c.ok("End with nothing recording leaves no job behind", before == {}, before)
     rc, out, err = rig.listener("Begin", label="begin-first")
-    if not c.ok("the first Begin begins a job", rc == 0 and out.startswith("Begun.Began."), (rc, out, err)):
+    if not c.ok("the first Begin begins a job", rc == 0 and out.startswith("Begun.JobId."), (rc, out, err)):
         return
     jid = out.rsplit(".", 1)[1]
     if not A.await_capture(R.PA, timeout=10):
@@ -2034,7 +2032,7 @@ def s_begin_while_recording_and_end_when_idle(rig, c):
         player.kill()
         player.wait()
     rc, out, err = rig.listener("End", label="end-first")
-    c.ok("End ends the recording that went on, the first job", rc == 0 and out == "Ended.Ended." + jid, (rc, out, err))
+    c.ok("End ends the recording that went on, the first job", rc == 0 and out == "Ended.JobId." + jid, (rc, out, err))
     st = wait_job_gone_or_failed(rig, jid)
     c.ok("the job is heard and delivered once", st == "gone" and len(desk_received(rig, "paste")) == 1,
          (st, len(desk_received(rig, "paste"))))
@@ -2050,7 +2048,7 @@ def s_levels_stream(rig, c):
     above zero, none above 1000."""
     stack(rig)
     rc, out, err = rig.listener("Begin", label="levels:start")
-    if not c.ok("the recording begins", rc == 0 and out.startswith("Begun.Began."), (rc, out, err)):
+    if not c.ok("the recording begins", rc == 0 and out.startswith("Begun.JobId."), (rc, out, err)):
         return
     jid = out.rsplit(".", 1)[1]
     if not A.await_capture(R.PA, timeout=10):
@@ -2070,7 +2068,7 @@ def s_levels_stream(rig, c):
     levels.kill()
     levels.wait()
     rc, out, err = rig.listener("End", label="levels:end")
-    c.ok("End ends the recording", rc == 0 and out == "Ended.Ended." + jid, (rc, out, err))
+    c.ok("End ends the recording", rc == 0 and out == "Ended.JobId." + jid, (rc, out, err))
     frames = subscription_frames(outfile)
     values = []
     for frame in frames:
@@ -2091,7 +2089,7 @@ def s_levels_stream(rig, c):
 def s_retranscribe_copies_only(rig, c):
     """Listener 1.5.0: a retranscription is handed by its own delivery (the rig's is Copied) whatever the first
     dictation was handed by (Pasted). A job delivered by paste is retranscribed: Retranscribe answers when the job
-    settles, `Retranscribed.Transcribed.{ «text» Copied }`, the text reaches the copy program, the paste program
+    settles, `Retranscribed.Transcribed.{ text Copied }`, the text reaches the copy program, the paste program
     is not run for it, and the job ends Delivered. Set.RetranscriptionDelivery then changes what the next one is
     handed by."""
     stack(rig)
@@ -2280,8 +2278,8 @@ def s_configure_admitted_snapshot(rig, c):
         return
     paste, pasted_by_new = traced_fixture_program("paste")
     copy, copied_by_new = traced_fixture_program("copy")
-    configured(rig, c, "PasteProgram.«%s»" % paste)
-    configured(rig, c, "CopyProgram.«%s»" % copy)
+    configured(rig, c, "PasteProgram.%s" % paste)
+    configured(rig, c, "CopyProgram.%s" % copy)
     configured(rig, c, "DesktopDeadline.1")
     rig.release_http(gate)
     c.ok("old job still reaches its original paste and fallback copy",
@@ -2328,12 +2326,12 @@ def s_configure_recording_snapshot(rig, c):
         secret, new_credential = traced_fixture_program("read-key")
         configured(rig, c, "Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d changed-model fixture-key en «changed instruction» 20 }" % R.OPENAI_PORT)
         configured(rig, c, "RemoveTerm.Listener")
-        configured(rig, c, "AddTerm.«changed term»")
-        configured(rig, c, "SecretProgram.«%s»" % secret)
+        configured(rig, c, "Term.«changed term»")
+        configured(rig, c, "SecretProgram.%s" % secret)
     out, err = opening.communicate(timeout=15)
     out = out.strip()
     if not c.ok("releasing the held header completes the original Begin",
-                opening.returncode == 0 and out.startswith("Begun.Began."), (out, err)):
+                opening.returncode == 0 and out.startswith("Begun.JobId."), (out, err)):
         return
     jid = out.rsplit(".", 1)[1]
     assert A.await_capture(R.PA, timeout=10)
@@ -2341,7 +2339,7 @@ def s_configure_recording_snapshot(rig, c):
     wav = make_wav(rig, "recording-window.wav", [9])
     A.play_cmd(R.PA, wav, background=True, loops=1).wait(timeout=15)
     rc, end, err = rig.listener("End", label="recording-window:end")
-    c.ok("recording-window End closes the admitted job", rc == 0 and end == "Ended.Ended." + jid, end)
+    c.ok("recording-window End closes the admitted job", rc == 0 and end == "Ended.JobId." + jid, end)
     state = wait_job_gone_or_failed(rig, jid)
     requests = [h for h in replies(rig) if h.get("heard_ids") == [9]]
     fields = requests[0].get("fields", {}) if requests else {}

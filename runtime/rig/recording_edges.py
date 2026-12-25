@@ -39,7 +39,7 @@ def start(rig, c, label):
     before = time.monotonic()
     rc, out, err = rig.listener("Begin", label=label)
     c.note(label + " press-to-answer seconds", time.monotonic() - before)
-    if not c.ok(label + " answered Began", rc == 0 and out.startswith("Begun.Began."), (out, err)):
+    if not c.ok(label + " answered Began", rc == 0 and out.startswith("Begun.JobId."), (out, err)):
         raise RuntimeError("recording was refused")
     return out.split(".")[-1]
 
@@ -60,7 +60,7 @@ def gated_finish(rig, c):
         before = time.monotonic()
         rc, out, err = rig.listener("End", timeout=10, label="stop while finalization gated")
         c.note("stop press-to-answer seconds", time.monotonic() - before)
-        c.ok("Ended arrives before the final sync is released", rc == 0 and out == "Ended.Ended." + first, (out, err))
+        c.ok("Ended arrives before the final sync is released", rc == 0 and out == "Ended.JobId." + first, (out, err))
         rig.wait_path(str(observed), 10)
         second = start(rig, c, "third")
         c.ok("new recording began while first final fdatasync was still held",
@@ -86,7 +86,7 @@ def full_live_stream(rig, c):
         c.ok("raw write to the open stream returned ENOSPC", observed.is_file())
         c.ok("batch service has not received an incomplete recording", not arrivals(rig,"openai"))
         rc, out, err = rig.listener("End", label="stop after failed raw write")
-        c.ok("Opus capture remains active until explicit stop", rc == 0 and out == "Ended.Ended." + job, (out,err))
+        c.ok("Opus capture remains active until explicit stop", rc == 0 and out == "Ended.JobId." + job, (out,err))
         state = wait_job_gone_or_failed(rig,job,timeout=45)
         decoded = opus_check(kept_audio(job))
         c.ok("finished Opus contains the synthetic utterance", decoded.get("opusinfo_rc")==0 and decoded.get("ids")==[9], decoded)
@@ -166,7 +166,7 @@ def page_sync_writer(rig, c):
 
         rc, out, err = rig.listener("End", label="page sync:first stop")
         c.ok("first stop answers before the blocked writer completes",
-             rc == 0 and out == "Ended.Ended." + first, (rc, out, err))
+             rc == 0 and out == "Ended.JobId." + first, (rc, out, err))
         second = start(rig, c, "page sync:next")
         c.ok("the next recording begins while the old page sync is held",
              second != first and observed.exists() and target.is_symlink(),

@@ -18,7 +18,7 @@ pub fn configuration(sequence: Sequence) -> Configuration {
         text_kept: TextKept(Retention::Forever),
         term_vector: Vec::new(),
         kilobits: Kilobits(24),
-        source: Source::Named(SourceName("fixture.monitor".into())),
+        source: Source::SourceName(SourceName("fixture.monitor".into())),
         history_length: HistoryLength(20),
         paste_program: PasteProgram(Program("/fixture/paste".into())),
         copy_program: CopyProgram(Program("/fixture/copy".into())),
@@ -36,7 +36,7 @@ pub fn configuration(sequence: Sequence) -> Configuration {
         start_deadline: StartDeadline(Seconds(2)),
         desktop_deadline: DesktopDeadline(Seconds(5)),
         recording_settings: RecordingSettings {
-            pulse_server: PulseServer::Named(AudioServerAddress(
+            pulse_server: PulseServer::AudioServerAddress(AudioServerAddress(
                 "unix:/tmp/listener-test-pulse/s".into(),
             )),
             pulse_application_name: PulseApplicationName("fixture".into()),
@@ -114,7 +114,7 @@ pub fn start(memory: &listener_memory::Memory, id: &str, moment: i64) -> Fresh_D
 pub fn stop(memory: &listener_memory::Memory, id: &str) {
     assert_eq!(
         execute(memory, Input::Seal, 0, None).output,
-        Output::Sealing(Sealing::Running(JobId(id.into())))
+        Output::Sealing(Sealing::JobId(JobId(id.into())))
     );
 }
 pub fn hearing(id: &str, text: &str) -> Input {

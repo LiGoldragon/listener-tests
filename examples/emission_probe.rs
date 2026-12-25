@@ -79,7 +79,7 @@ fn main() -> ExitCode {
             println!("FAILURE\t{failure:?}");
             ExitCode::from(3)
         }
-        Ok(Outcome::Hearing(Hearing_Data::Partial(partial))) => {
+        Ok(Outcome::Hearing(Hearing_Data::Incomplete(partial))) => {
             println!("PARTIAL\t{partial:?}");
             ExitCode::from(6)
         }

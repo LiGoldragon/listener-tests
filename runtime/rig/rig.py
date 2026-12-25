@@ -708,8 +708,8 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
                        "«Transcribe all words exactly as heard.» %d }" % (protocol, address, backend_timeout))
     backends = [default_backend] + list(extra_backends)
     order_list = order if order is not None else ["fixture"]
-    source = "Named.fixture.monitor"
-    server = "Named.«unix:%s»" % os.path.join(PA, "xdg", "pulse", "native")
+    source = "SourceName.fixture.monitor"
+    server = "AudioServerAddress.unix:%s" % os.path.join(PA, "xdg", "pulse", "native")
     return (
         "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
         "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "

@@ -84,7 +84,7 @@ fn apply(memory: &listener_memory::Memory, set: Set) {
     assert_eq!(
         committed,
         Committed {
-            output: Output::Applying(Applying::Applied(set.clone())),
+            output: Output::Applying(Applying::Set(set.clone())),
             changes: Changes {
                 set_option: Some(set),
                 ..changes(&[], &[])
@@ -234,9 +234,9 @@ fn configuration_updates_are_atomic_and_jobs_snapshot_locations_and_recording_se
     let before = memory.inspect().unwrap();
     let changed = execute(
         &memory,
-        Input::Apply(Set::AudioDirectory(Directory(
+        Input::Apply(Set::AudioDirectory(AudioDirectory(Directory(
             "/fixture/audio-after".into(),
-        ))),
+        )))),
         2,
         None,
     );
@@ -300,7 +300,9 @@ fn text_and_audio_expire_independently_and_only_matching_successful_deletions_ar
     finish(&memory, "first");
     execute(
         &memory,
-        Input::Apply(Set::AudioDirectory(Directory("/fixture/changed".into()))),
+        Input::Apply(Set::AudioDirectory(AudioDirectory(Directory(
+            "/fixture/changed".into(),
+        )))),
         1,
         None,
     );
@@ -311,7 +313,7 @@ fn text_and_audio_expire_independently_and_only_matching_successful_deletions_ar
     start(&memory, "active", 0);
     execute(
         &memory,
-        Input::Apply(Set::TextKept(Retention::Days(Days(1)))),
+        Input::Apply(Set::TextKept(TextKept(Retention::Days(Days(1))))),
         0,
         None,
     );
@@ -329,11 +331,11 @@ fn text_and_audio_expire_independently_and_only_matching_successful_deletions_ar
             .unwrap()
             .job_vector
             .iter()
-            .all(|job| matches!(job.audio, Audio::Kept(_)))
+            .all(|job| matches!(job.audio, Audio::Directory(_)))
     );
     execute(
         &memory,
-        Input::Apply(Set::AudioKept(Retention::Days(Days(1)))),
+        Input::Apply(Set::AudioKept(AudioKept(Retention::Days(Days(1))))),
         0,
         None,
     );
@@ -382,7 +384,7 @@ fn audio_expiry_preserves_text_and_recall_until_text_expiry() {
     finish(&memory, "job");
     execute(
         &memory,
-        Input::Apply(Set::AudioKept(Retention::Days(Days(0)))),
+        Input::Apply(Set::AudioKept(AudioKept(Retention::Days(Days(0))))),
         0,
         None,
     );
@@ -397,7 +399,7 @@ fn audio_expiry_preserves_text_and_recall_until_text_expiry() {
     ));
     execute(
         &memory,
-        Input::Apply(Set::TextKept(Retention::Days(Days(0)))),
+        Input::Apply(Set::TextKept(TextKept(Retention::Days(Days(0))))),
         10,
         None,
     );
@@ -421,7 +423,7 @@ fn one_recording_stale_interrupt_and_refused_operations_leave_consistent_state()
     );
     assert_eq!(
         execute(&memory, Input::Interrupt(JobId("first".into())), 1, None).output,
-        Output::Interrupting(Interrupting::Interrupted(JobId("first".into())))
+        Output::Interrupting(Interrupting::JobId(JobId("first".into())))
     );
     start(&memory, "second", 1);
     execute(&memory, Input::Interrupt(JobId("first".into())), 2, None);
@@ -638,7 +640,7 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
     }
     impl Answering for Fixture {
         fn begin(&self) -> Result<signal_listener::Beginning, signal_listener::Output> {
-            Ok(signal_listener::Beginning::Began(self.id.clone()))
+            Ok(signal_listener::Beginning::JobId(self.id.clone()))
         }
         fn begin_custom(
             &self,
@@ -647,7 +649,7 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
             Ok(signal_listener::Beginning::Unchanged)
         }
         fn end(&self) -> Result<signal_listener::Ending, signal_listener::Output> {
-            Ok(signal_listener::Ending::Ended(self.id.clone()))
+            Ok(signal_listener::Ending::JobId(self.id.clone()))
         }
         fn cancel(&self) -> Result<JobId, signal_listener::Output> {
             Ok(self.id.clone())
@@ -708,7 +710,7 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
     let scenarios = [
         Scenario {
             input: Input::Begin,
-            expected: Output::Begun(signal_listener::Beginning::Began(fixture.id.clone())),
+            expected: Output::Begun(signal_listener::Beginning::JobId(fixture.id.clone())),
         },
         Scenario {
             input: Input::BeginCustom(Options {
@@ -719,7 +721,7 @@ fn every_generated_ordinary_input_uses_its_paired_answering_capability() {
         },
         Scenario {
             input: Input::End,
-            expected: Output::Ended(signal_listener::Ending::Ended(fixture.id.clone())),
+            expected: Output::Ended(signal_listener::Ending::JobId(fixture.id.clone())),
         },
         Scenario {
             input: Input::Cancel,
@@ -999,12 +1001,12 @@ fn datom_queries_and_refusals_keep_the_approved_shapes() {
             UnknownBackend(BackendName("missing".into()))
         ))
     );
-    let ordinary: signal_listener::Output = Potential::from("Begun.Began.job")
+    let ordinary: signal_listener::Output = Potential::from("Begun.JobId.job")
         .actualize(&mut budget())
         .unwrap();
     assert_eq!(
         ordinary,
-        signal_listener::Output::Begun(signal_listener::Beginning::Began(JobId("job".into())))
+        signal_listener::Output::Begun(signal_listener::Beginning::JobId(JobId("job".into())))
     );
     for (spelled, expected) in [
         (
@@ -1012,14 +1014,14 @@ fn datom_queries_and_refusals_keep_the_approved_shapes() {
             signal_listener::Output::Begun(signal_listener::Beginning::Unchanged),
         ),
         (
-            "CustomBegun.Began.job",
-            signal_listener::Output::CustomBegun(signal_listener::Beginning::Began(JobId(
+            "CustomBegun.JobId.job",
+            signal_listener::Output::CustomBegun(signal_listener::Beginning::JobId(JobId(
                 "job".into(),
             ))),
         ),
         (
-            "Ended.Ended.job",
-            signal_listener::Output::Ended(signal_listener::Ending::Ended(JobId("job".into()))),
+            "Ended.JobId.job",
+            signal_listener::Output::Ended(signal_listener::Ending::JobId(JobId("job".into()))),
         ),
         (
             "Ended.Unchanged",
@@ -1079,7 +1081,7 @@ fn last_answers_the_newest_retained_text_and_nothing_kept_once_none_remains() {
     capture(&memory, "retaken", 500, "first take");
     assert_eq!(
         execute(&memory, Input::Requeue(JobId("retaken".into())), 600, None).output,
-        Output::Requeueing(Requeueing::Requeued(JobId("retaken".into())))
+        Output::Requeueing(Requeueing::JobId(JobId("retaken".into())))
     );
     assert_eq!(
         ready_id(heard(&memory, "retaken", "second take")),
@@ -1093,7 +1095,7 @@ fn last_answers_the_newest_retained_text_and_nothing_kept_once_none_remains() {
         Delivery::Copied,
     )));
     assert_eq!(observe(&memory, Input::Last, 600), retaken);
-    apply(&memory, Set::TextKept(Retention::Days(Days(1))));
+    apply(&memory, Set::TextKept(TextKept(Retention::Days(Days(1)))));
     execute(&memory, Input::Prune, 86_400 + 400, None);
     assert_eq!(observe(&memory, Input::Last, 86_400 + 400), retaken);
     execute(&memory, Input::Prune, 86_400 + 500, None);
@@ -1144,7 +1146,7 @@ fn recollect_lists_retained_imported_and_captured_text_newest_first_within_histo
         Output::Recollected(Vec::new())
     );
     apply(&memory, Set::HistoryLength(HistoryLength(20)));
-    apply(&memory, Set::TextKept(Retention::Days(Days(1))));
+    apply(&memory, Set::TextKept(TextKept(Retention::Days(Days(1)))));
     changed(
         &memory,
         Input::Prune,
@@ -1225,12 +1227,12 @@ fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen
     let memory = create(&directory, Sequence::AsRecorded);
     start(&memory, "job", 1);
     for text in ["Ethos Zero", "datom", "Datom"] {
-        apply(&memory, Set::AddTerm(term(text)));
+        apply(&memory, Set::Term(term(text)));
     }
     let added = vec![term("Ethos Zero"), term("datom"), term("Datom")];
     assert_eq!(settings(&memory).term_vector, added);
     let before = memory.inspect().unwrap();
-    apply(&memory, Set::AddTerm(term("datom")));
+    apply(&memory, Set::Term(term("datom")));
     assert_eq!(memory.inspect().unwrap(), before);
     apply(&memory, Set::RemoveTerm(term("datom")));
     let kept = vec![term("Ethos Zero"), term("Datom")];
@@ -1260,7 +1262,7 @@ fn terms_keep_spelling_and_order_and_add_and_remove_are_idempotent_across_reopen
 fn admit_freezes_capture_hearing_and_desktop_settings_until_delivery() {
     let directory = TempDir::new().unwrap();
     let memory = create(&directory, Sequence::AsRecorded);
-    apply(&memory, Set::AddTerm(term("before")));
+    apply(&memory, Set::Term(term("before")));
     let before = settings(&memory);
     let old = start(&memory, "old", 1);
     let mut recording = before.recording_settings.clone();
@@ -1270,20 +1272,20 @@ fn admit_freezes_capture_hearing_and_desktop_settings_until_delivery() {
     for set in [
         Set::Backend(backend("speech", "new-model")),
         Set::RemoveTerm(term("before")),
-        Set::AddTerm(term("after")),
+        Set::Term(term("after")),
         Set::Segmenting(segmenting),
         Set::Stall(Stall(Seconds(17))),
         Set::Reopenings(Reopenings(1)),
-        Set::SecretProgram(Program("/fixture/new-key".into())),
-        Set::PasteProgram(Program("/fixture/new-paste".into())),
-        Set::CopyProgram(Program("/fixture/new-copy".into())),
+        Set::SecretProgram(SecretProgram(Program("/fixture/new-key".into()))),
+        Set::PasteProgram(PasteProgram(Program("/fixture/new-paste".into()))),
+        Set::CopyProgram(CopyProgram(Program("/fixture/new-copy".into()))),
         Set::DesktopDeadline(DesktopDeadline(Seconds(11))),
         Set::Sequence(Sequence::AsReady),
         Set::StartDeadline(StartDeadline(Seconds(4))),
         Set::RecordingSettings(recording),
-        Set::Source(Source::Named(SourceName("new.monitor".into()))),
+        Set::Source(Source::SourceName(SourceName("new.monitor".into()))),
         Set::Kilobits(Kilobits(64)),
-        Set::AudioDirectory(Directory("/fixture/new-audio".into())),
+        Set::AudioDirectory(AudioDirectory(Directory("/fixture/new-audio".into()))),
     ] {
         apply(&memory, set);
     }
@@ -1437,7 +1439,7 @@ fn audio_location_archives_with_its_original_directory_across_reopen() {
     );
     apply(
         &memory,
-        Set::AudioDirectory(Directory("/fixture/audio-after".into())),
+        Set::AudioDirectory(AudioDirectory(Directory("/fixture/audio-after".into()))),
     );
     let later = start(&memory, "second", 1);
     assert_eq!(
@@ -1446,7 +1448,7 @@ fn audio_location_archives_with_its_original_directory_across_reopen() {
     );
     drop(memory);
     let memory = reopen(&directory);
-    apply(&memory, Set::AudioKept(Retention::Days(Days(0))));
+    apply(&memory, Set::AudioKept(AudioKept(Retention::Days(Days(0)))));
     let pruned = observe(&memory, Input::Prune, 10);
     assert_eq!(pruned, Output::Pruned(vec![original.clone()]));
     let bytes = rkyv::to_bytes::<rkyv::rancor::Error>(&pruned).unwrap();
@@ -1474,7 +1476,7 @@ fn audio_location_archives_with_its_original_directory_across_reopen() {
     assert_eq!(job(&state, "first").audio, Audio::Erased);
     assert_eq!(
         job(&state, "second").audio,
-        Audio::Kept(Directory("/fixture/audio-after".into()))
+        Audio::Directory(Directory("/fixture/audio-after".into()))
     );
 }
 
@@ -1640,7 +1642,7 @@ fn every_commit_reports_exactly_its_state_changes_and_queries_change_nothing() {
         None,
         changes(&[("a", State::Delivered)], &[]),
     );
-    apply(&memory, Set::AudioKept(Retention::Days(Days(0))));
+    apply(&memory, Set::AudioKept(AudioKept(Retention::Days(Days(0)))));
     observe(
         &memory,
         Input::Apply(Set::Order(vec![BackendName("missing".into())])),
@@ -1829,7 +1831,7 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
     subscriber.follow(&memory, admit(), 2, Some("a"));
     assert_eq!(
         subscriber.refuse(&memory, Input::Requeue(JobId("a".into())), 2),
-        Output::Requeueing(Requeueing::InProgress(JobState {
+        Output::Requeueing(Requeueing::JobState(JobState {
             job_id: JobId("a".into()),
             state: State::Recording,
         }))
@@ -1903,7 +1905,7 @@ fn the_ruled_fold_of_opened_and_committed_changes_equals_pending_through_the_lif
     assert_eq!(subscriber.ruled().get("f2"), Some(&State::Failed));
     subscriber.follow(
         &memory,
-        Input::Apply(Set::TextKept(Retention::Days(Days(0)))),
+        Input::Apply(Set::TextKept(TextKept(Retention::Days(Days(0))))),
         12,
         None,
     );
@@ -1966,14 +1968,14 @@ fn datom_spells_an_audio_location_once_with_its_original_directory() {
     let directory = TempDir::new().unwrap();
     let memory = create(&directory, Sequence::AsRecorded);
     let fresh = capture(&memory, "first", 0, "one");
-    let spelled: AudioLocation = decode("{ «/fixture/audio-before» first }").unwrap();
+    let spelled: AudioLocation = decode("{ /fixture/audio-before first }").unwrap();
     assert_eq!(spelled, fresh.audio_location);
-    assert!(decode::<AudioLocation>("{ «/fixture/audio-before» first first }").is_err());
+    assert!(decode::<AudioLocation>("{ /fixture/audio-before first first }").is_err());
     apply(
         &memory,
-        Set::AudioDirectory(Directory("/fixture/audio-after".into())),
+        Set::AudioDirectory(AudioDirectory(Directory("/fixture/audio-after".into()))),
     );
-    apply(&memory, Set::AudioKept(Retention::Days(Days(0))));
+    apply(&memory, Set::AudioKept(AudioKept(Retention::Days(Days(0)))));
     assert_eq!(
         observe(&memory, Input::Prune, 10),
         Output::Pruned(vec![spelled.clone()])
@@ -1992,17 +1994,14 @@ fn datom_spells_an_audio_location_once_with_its_original_directory() {
 #[test]
 fn datom_spells_term_and_backend_settings_by_their_contract_names() {
     let cases = [
-        (
-            "Configure.AddTerm.«Ethos Zero»",
-            Set::AddTerm(term("Ethos Zero")),
-        ),
+        ("Configure.Term.«Ethos Zero»", Set::Term(term("Ethos Zero"))),
         ("Configure.RemoveTerm.Datom", Set::RemoveTerm(term("Datom"))),
         (
             "Configure.RemoveBackend.spare",
             Set::RemoveBackend(BackendName("spare".into())),
         ),
         (
-            "Configure.Backend.{ whisper OpenAiTranscription «https://fixture.invalid» whisper-one «fixture/key» en transcribe 30 }",
+            "Configure.Backend.{ whisper OpenAiTranscription https://fixture.invalid whisper-one fixture/key en transcribe 30 }",
             Set::Backend(backend("whisper", "whisper-one")),
         ),
     ];
@@ -2449,7 +2448,7 @@ fn a_claimed_job_stays_waiting_until_it_is_finished_or_recovered() {
         Input::Recollect,
         Input::Settings,
         Input::Advance,
-        Input::Apply(Set::AddTerm(term("spelling"))),
+        Input::Apply(Set::Term(term("spelling"))),
     ] {
         execute(&memory, input, 3, None);
         holds_claim(&memory);
@@ -2632,8 +2631,8 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
         Set::HistoryLength(HistoryLength(-1)),
         Set::Kilobits(Kilobits(0)),
         Set::Kilobits(Kilobits(-24)),
-        Set::AudioKept(Retention::Days(Days(-1))),
-        Set::TextKept(Retention::Days(Days(-1))),
+        Set::AudioKept(AudioKept(Retention::Days(Days(-1)))),
+        Set::TextKept(TextKept(Retention::Days(Days(-1)))),
         timed(0),
         timed(-30),
         recording(|settings| settings.sample_rate = SampleRate(12345)),
@@ -2668,15 +2667,15 @@ fn invalid_configuration_values_are_refused_as_invalid_value_with_no_committed_c
     let valid = [
         Set::HistoryLength(HistoryLength(0)),
         Set::Kilobits(Kilobits(1)),
-        Set::AudioKept(Retention::Days(Days(0))),
-        Set::TextKept(Retention::Days(Days(0))),
+        Set::AudioKept(AudioKept(Retention::Days(Days(0)))),
+        Set::TextKept(TextKept(Retention::Days(Days(0)))),
         timed(1),
         recording(|settings| settings.encoding_complexity = EncodingComplexity(10)),
         recording(|settings| settings.expected_packet_loss = ExpectedPacketLoss(100)),
-        Set::PasteProgram(Program("/fixture/paste-two".into())),
-        Set::CopyProgram(Program("/fixture/copy-two".into())),
-        Set::SecretProgram(Program("/fixture/secret-two".into())),
-        Set::AudioDirectory(Directory("/fixture/audio-two".into())),
+        Set::PasteProgram(PasteProgram(Program("/fixture/paste-two".into()))),
+        Set::CopyProgram(CopyProgram(Program("/fixture/copy-two".into()))),
+        Set::SecretProgram(SecretProgram(Program("/fixture/secret-two".into()))),
+        Set::AudioDirectory(AudioDirectory(Directory("/fixture/audio-two".into()))),
     ];
     for set in valid {
         apply(&memory, set);
@@ -2782,7 +2781,7 @@ fn requeue_refuses_in_progress_jobs_with_their_state_and_answers_terminal_jobs_b
     ] {
         assert_eq!(
             observe(&memory, Input::Requeue(JobId(id.into())), 7),
-            Output::Requeueing(Requeueing::InProgress(JobState {
+            Output::Requeueing(Requeueing::JobState(JobState {
                 job_id: JobId(id.into()),
                 state,
             }))
@@ -2809,7 +2808,7 @@ fn requeue_refuses_in_progress_jobs_with_their_state_and_answers_terminal_jobs_b
                 None,
                 changes(&[(id, State::Transcribing)], &[]),
             ),
-            Output::Requeueing(Requeueing::Requeued(JobId(id.into())))
+            Output::Requeueing(Requeueing::JobId(JobId(id.into())))
         );
     }
     assert_eq!(finish(&memory, "waiting"), Next::Nothing);
@@ -2843,7 +2842,7 @@ fn requeue_gives_a_delivered_job_the_retranscription_delivery() {
     assert_eq!(delivery_of(&memory, "spoken"), Delivery::Pasted);
     assert_eq!(
         execute(&memory, Input::Requeue(JobId("spoken".into())), 2, None).output,
-        Output::Requeueing(Requeueing::Requeued(JobId("spoken".into())))
+        Output::Requeueing(Requeueing::JobId(JobId("spoken".into())))
     );
     assert_eq!(delivery_of(&memory, "spoken"), Delivery::Copied);
     let Next::Deliverable(deliverable) = heard(&memory, "spoken", "second take") else {
@@ -2859,7 +2858,7 @@ fn requeue_gives_a_delivered_job_the_retranscription_delivery() {
     assert_eq!(delivery_of(&memory, "later"), Delivery::Pasted);
     assert!(matches!(
         observe(&memory, Input::Requeue(JobId("later".into())), 4),
-        Output::Requeueing(Requeueing::InProgress(_))
+        Output::Requeueing(Requeueing::JobState(_))
     ));
     assert_eq!(delivery_of(&memory, "later"), Delivery::Pasted);
     drop(memory);
@@ -2893,13 +2892,15 @@ fn set_retranscription_delivery_changes_what_requeue_gives() {
     assert_eq!(
         execute(
             &memory,
-            Input::Apply(Set::RetranscriptionDelivery(Delivery::Pasted)),
+            Input::Apply(Set::RetranscriptionDelivery(RetranscriptionDelivery(
+                Delivery::Pasted
+            ))),
             2,
             None
         )
         .output,
-        Output::Applying(Applying::Applied(Set::RetranscriptionDelivery(
-            Delivery::Pasted
+        Output::Applying(Applying::Set(Set::RetranscriptionDelivery(
+            RetranscriptionDelivery(Delivery::Pasted)
         )))
     );
     let after = memory.inspect().unwrap().configuration;
@@ -2918,7 +2919,10 @@ fn set_retranscription_delivery_changes_what_requeue_gives() {
     assert_eq!(delivery_of(&memory, "spoken"), Delivery::Pasted);
     assert_eq!(ready_id(heard(&memory, "spoken", "again")), "spoken");
     assert_eq!(finish(&memory, "spoken"), Next::Nothing);
-    apply(&memory, Set::RetranscriptionDelivery(Delivery::Kept));
+    apply(
+        &memory,
+        Set::RetranscriptionDelivery(RetranscriptionDelivery(Delivery::Kept)),
+    );
     drop(memory);
     let reopened = reopen(&directory);
     assert_eq!(
@@ -2933,7 +2937,7 @@ fn set_retranscription_delivery_changes_what_requeue_gives() {
     assert_eq!(delivery_of(&reopened, "spoken"), Delivery::Kept);
 }
 
-// RC4 priority: a job both in progress and without audio answers InProgress. No public
+// RC4 priority: a job both in progress and without audio answers JobState. No public
 // operation reaches that state, so the record is written into the Matrix store by hand and
 // opened. Catches the pre-repair order, which answered NoAudio before testing state.
 #[test]
@@ -2951,7 +2955,7 @@ fn in_progress_takes_priority_over_missing_audio_for_requeue() {
     assert_eq!(memory.inspect().unwrap(), record);
     assert_eq!(
         observe(&memory, Input::Requeue(JobId("erased".into())), 2),
-        Output::Requeueing(Requeueing::InProgress(JobState {
+        Output::Requeueing(Requeueing::JobState(JobState {
             job_id: JobId("erased".into()),
             state: State::Transcribing,
         }))
@@ -3015,7 +3019,7 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
             &self,
             _: &JobId,
         ) -> Result<signal_listener::Retranscription, signal_listener::Output> {
-            Err(signal_listener::Output::Refused(Refused_Data::InProgress(
+            Err(signal_listener::Output::Refused(Refused_Data::JobState(
                 self.progress.clone(),
             )))
         }
@@ -3048,7 +3052,7 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
         ),
         (
             signal_listener::Input::Retranscribe(JobId("job".into())),
-            Refused_Data::InProgress(progress.clone()),
+            Refused_Data::JobState(progress.clone()),
         ),
     ] {
         let Answer::Once(output) = input.answer(&fixture) else {
@@ -3127,10 +3131,10 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
 #[cfg(feature = "datom")]
 #[test]
 fn datom_spells_the_ruled_refusals() {
-    let ordinary: signal_listener::Output = decode("Refused.InProgress.{ job Waiting }").unwrap();
+    let ordinary: signal_listener::Output = decode("Refused.JobState.{ job Waiting }").unwrap();
     assert_eq!(
         ordinary,
-        signal_listener::Output::Refused(signal_listener::Refused_Data::InProgress(JobState {
+        signal_listener::Output::Refused(signal_listener::Refused_Data::JobState(JobState {
             job_id: JobId("job".into()),
             state: State::Waiting,
         }))
@@ -3157,7 +3161,7 @@ fn datom_spells_the_ruled_refusals() {
             "{refused}"
         );
     }
-    assert!(decode::<signal_listener::Output>("Refused.InProgress.job").is_err());
+    assert!(decode::<signal_listener::Output>("Refused.JobState.job").is_err());
 }
 
 // RC11: Pending (the Jobs query and the subscription snapshot) holds every retained job
@@ -3240,7 +3244,7 @@ fn pending_lists_every_retained_job_but_delivered_ones_across_transitions_and_re
             ("recording", Recording),
         ],
     );
-    apply(&memory, Set::AudioKept(Retention::Days(Days(0))));
+    apply(&memory, Set::AudioKept(AudioKept(Retention::Days(Days(0)))));
     execute(&memory, Input::Prune, 10, None);
     expect(
         &memory,
@@ -3562,7 +3566,7 @@ fn datom_spells_the_retranscription_answers_nothing_heard_and_the_delivery_set()
         failing: Failing::Failure(Failure::NothingHeard),
     }]);
     for (spelled, answer) in [
-        ("Retranscribed.Transcribed.{ «text» Copied }", transcribed),
+        ("Retranscribed.Transcribed.{ text Copied }", transcribed),
         (
             "Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]",
             untranscribed,
@@ -3596,17 +3600,19 @@ fn datom_spells_the_retranscription_answers_nothing_heard_and_the_delivery_set()
     );
     assert_eq!(
         decode::<meta_signal_listener::Input>("Configure.RetranscriptionDelivery.Copied").unwrap(),
-        meta_signal_listener::Input::Configure(Set::RetranscriptionDelivery(Delivery::Copied))
+        meta_signal_listener::Input::Configure(Set::RetranscriptionDelivery(
+            RetranscriptionDelivery(Delivery::Copied)
+        ))
     );
     assert_eq!(
         decode::<Set>("RetranscriptionDelivery.Copied").unwrap(),
-        Set::RetranscriptionDelivery(Delivery::Copied)
+        Set::RetranscriptionDelivery(RetranscriptionDelivery(Delivery::Copied))
     );
     for wrong in [
         "Retranscribing.job",
-        "Retranscribed.Transcribed.«text»",
-        "Retranscribed.Transcribed.{ «text» }",
-        "Retranscribed.Transcribed.{ «text» Nowhere }",
+        "Retranscribed.Transcribed.text",
+        "Retranscribed.Transcribed.{ text }",
+        "Retranscribed.Transcribed.{ text Nowhere }",
         "Retranscribed.Untranscribed.{ fixture Failure.NothingHeard }",
         "Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard.extra } ]",
         "Retranscribed.job",
@@ -3631,7 +3637,7 @@ fn requeue_refuses_every_in_progress_state_however_reached_and_requeues_every_te
     fn in_progress(memory: &listener_memory::Memory, id: &str, state: State) {
         assert_eq!(
             observe(memory, Input::Requeue(JobId(id.into())), 20),
-            Output::Requeueing(Requeueing::InProgress(JobState {
+            Output::Requeueing(Requeueing::JobState(JobState {
                 job_id: JobId(id.into()),
                 state,
             })),
@@ -3672,7 +3678,7 @@ fn requeue_refuses_every_in_progress_state_however_reached_and_requeues_every_te
                 None,
                 changes(&[(id, State::Transcribing)], &[]),
             ),
-            Output::Requeueing(Requeueing::Requeued(JobId(id.into())))
+            Output::Requeueing(Requeueing::JobId(JobId(id.into())))
         );
         in_progress(&memory, id, State::Transcribing);
     }
@@ -3791,14 +3797,14 @@ fn recording_fixtures_are_private_and_named() {
     let cfg = configuration(Sequence::AsRecorded);
     assert!(matches!(
         cfg.recording_settings.pulse_server,
-        PulseServer::Named(_)
+        PulseServer::AudioServerAddress(_)
     ));
-    assert!(matches!(cfg.source, Source::Named(_)));
-    if let PulseServer::Named(address) = cfg.recording_settings.pulse_server {
+    assert!(matches!(cfg.source, Source::SourceName(_)));
+    if let PulseServer::AudioServerAddress(address) = cfg.recording_settings.pulse_server {
         assert!(!address.0.is_empty());
         assert!(address.0.starts_with("unix:"));
     }
-    if let Source::Named(name) = cfg.source {
+    if let Source::SourceName(name) = cfg.source {
         assert!(!name.0.is_empty());
         assert_ne!(name.0, "default");
     }
@@ -3881,7 +3887,7 @@ fn written_configuration() -> Configuration {
         text_kept: TextKept(Retention::Forever),
         term_vector: vec![Term("Listener".into())],
         kilobits: Kilobits(24),
-        source: Source::Named(SourceName("fixture.monitor".into())),
+        source: Source::SourceName(SourceName("fixture.monitor".into())),
         history_length: HistoryLength(20),
         paste_program: PasteProgram(Program("/p".into())),
         copy_program: CopyProgram(Program("/c".into())),
@@ -3933,7 +3939,7 @@ fn written_record() -> listener_memory::state::Record {
                     tried(Failing::Failure(Failure::ServiceStatus(503))),
                 ],
                 handing_option: None,
-                audio: Audio::Kept(Directory("/a".into())),
+                audio: Audio::Directory(Directory("/a".into())),
                 live_location_option: Some(LiveLocation {
                     directory: Directory("/l".into()),
                     job_id: JobId("kept".into()),

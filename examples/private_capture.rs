@@ -28,10 +28,10 @@ fn verify() -> Result<(), &'static str> {
         (Source::Default, _) | (_, PulseServer::Default) => {
             Err("Default source/server is forbidden")
         }
-        (Source::Named(_), PulseServer::Named(server)) if server.0 != expected => {
+        (Source::SourceName(_), PulseServer::AudioServerAddress(server)) if server.0 != expected => {
             Err("Pulse server is not the private PipeWire Pulse socket")
         }
-        (Source::Named(source), _)
+        (Source::SourceName(source), _)
             if matches!(source.0.as_str(), "fixture.monitor" | "no-such-source") =>
         {
             Ok(())
