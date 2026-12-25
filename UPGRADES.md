@@ -1,5 +1,12 @@
 # Upgrades
 
+## 0.9.0 — Listener 1.9.0 on the new Ethos
+
+The pair greets with 413289054809589939 (public) and -424248907407963446
+(meta); both predecessor greetings are refused. The scenarios follow the
+new ordinary and meta heads, use the imported settings wrappers, and
+retain the same Matrix format 6 and independent private audio guard.
+
 ## 0.8.0 — Listener 1.8.0: the words in a file of the Translator's, four emissions, Matrix format 6
 
 - `Cargo.toml`: the Listener at 7f8a500, listener-library 029082f, signal-listener 0ddc91b,

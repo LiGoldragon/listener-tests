@@ -6,7 +6,7 @@ binary of its own so that no store test reopens a store beside a spawning thread
 sockets (`tests/greetings.rs`), and runtime scenarios that run the built Listener binaries end to end
 (`runtime/`).
 
-Version 0.8.0 tests Listener 1.8.0. The Listener's crates and its three contracts are pinned in
+Version 0.9.0 tests Listener 1.9.0. The Listener's crates and its three contracts are pinned in
 `Cargo.toml`, the contracts at the revs that Listener pins. UPGRADES.md lists every version.
 
 ## Store fixture

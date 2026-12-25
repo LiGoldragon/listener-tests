@@ -20,15 +20,15 @@ signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev 
 meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "cec4f678206c5a4455816b8d395538ecd6e50a67", default-features = false }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
 shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "a14353a7a592263e852d9ad4f0af588da82e9b62", default-features = false }
-listener-wire = { git = "https://github.com/LiGoldragon/listener", rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd", default-features = false }
+listener-wire = { git = "https://github.com/LiGoldragon/listener", rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6", default-features = false }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a1ac58df32f19d6a9c846735ddef72321a" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 tempfile = "3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro", "channel", "io", "sink"] }
 # listener-memory and listener-emission are one Listener source.
-listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd", default-features = false }
-listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd", default-features = false }
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6", default-features = false }
+listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

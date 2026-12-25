@@ -291,8 +291,8 @@ checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
 name = "listener-emission"
-version = "1.8.1"
-source = "git+https://github.com/LiGoldragon/listener?rev=b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd#b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd"
+version = "1.9.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=1aea7dcf126510d1bc985890d5e122fa3d059bf6#1aea7dcf126510d1bc985890d5e122fa3d059bf6"
 dependencies = [
  "ethos-zero",
  "listener-library",
@@ -318,8 +318,8 @@ dependencies = [
 
 [[package]]
 name = "listener-memory"
-version = "1.8.1"
-source = "git+https://github.com/LiGoldragon/listener?rev=b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd#b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd"
+version = "1.9.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=1aea7dcf126510d1bc985890d5e122fa3d059bf6#1aea7dcf126510d1bc985890d5e122fa3d059bf6"
 dependencies = [
  "ethos-zero",
  "listener-library",
@@ -334,8 +334,8 @@ dependencies = [
 
 [[package]]
 name = "listener-place"
-version = "1.8.1"
-source = "git+https://github.com/LiGoldragon/listener?rev=b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd#b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd"
+version = "1.9.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=1aea7dcf126510d1bc985890d5e122fa3d059bf6#1aea7dcf126510d1bc985890d5e122fa3d059bf6"
 dependencies = [
  "ethos-zero",
  "listener-library",
@@ -368,8 +368,8 @@ dependencies = [
 
 [[package]]
 name = "listener-wire"
-version = "1.8.1"
-source = "git+https://github.com/LiGoldragon/listener?rev=b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd#b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd"
+version = "1.9.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=1aea7dcf126510d1bc985890d5e122fa3d059bf6#1aea7dcf126510d1bc985890d5e122fa3d059bf6"
 dependencies = [
  "ethos-zero",
  "listener-place",

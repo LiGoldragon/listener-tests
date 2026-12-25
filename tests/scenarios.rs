@@ -1217,8 +1217,8 @@ fn backend_settings_insert_replace_and_remove_by_name_and_survive_reopen() {
     assert_eq!(configuration.order, Order(vec![whisper, speech]));
 }
 
-// RC13 coverage: AddTerm and RemoveTerm. Catches case folding or trimming of a term's
-// spelling, sorted or set-ordered terms instead of insertion order, a repeated AddTerm that
+// RC13 coverage: Term and RemoveTerm. Catches case folding or trimming of a term's
+// spelling, sorted or set-ordered terms instead of insertion order, a repeated Term that
 // duplicates, a RemoveTerm of an absent or differently cased term that refuses or removes
 // another, Tries not using the admitted terms, and terms lost on reopen.
 #[test]
@@ -2753,11 +2753,11 @@ fn an_unknown_override_backend_is_refused_by_name_and_records_nothing() {
     );
 }
 
-// RC4: Requeue of a job still in progress is refused as InProgress carrying its JobState;
+// RC4: Requeue of a job still in progress is refused as JobState carrying its JobState;
 // terminal jobs keep their own answers. Catches a Requeue that resets a recording,
-// transcribing or waiting job (losing its delivery claim or tries), an InProgress that carries
+// transcribing or waiting job (losing its delivery claim or tries), an JobState that carries
 // a wrong or fixed state, a nonterminal job answered NoAudio or Requeued, a terminal job
-// answered InProgress, and the pre-repair order that tested audio before state (see the
+// answered JobState, and the pre-repair order that tested audio before state (see the
 // crafted case below).
 #[test]
 fn requeue_refuses_in_progress_jobs_with_their_state_and_answers_terminal_jobs_by_audio() {
@@ -2853,7 +2853,7 @@ fn requeue_gives_a_delivered_job_the_retranscription_delivery() {
         ready("spoken", "second take", Delivery::Copied)
     );
     assert_eq!(finish(&memory, "spoken"), Next::Nothing);
-    // A job refused as InProgress is left as it was, and a new dictation keeps `Delivery`.
+    // A job refused as JobState is left as it was, and a new dictation keeps `Delivery`.
     start(&memory, "later", 3);
     assert_eq!(delivery_of(&memory, "later"), Delivery::Pasted);
     assert!(matches!(
@@ -2963,9 +2963,9 @@ fn in_progress_takes_priority_over_missing_audio_for_requeue() {
 }
 
 // RC3/RC4 contract shapes: the ordinary Refused carries the shared UnknownBackend and
-// InProgress(JobState); the meta Refused carries the same shared UnknownBackend and the unit
+// JobState(JobState); the meta Refused carries the same shared UnknownBackend and the unit
 // InvalidValue. Catches a per-contract UnknownBackend type (this does not compile then), an
-// InProgress without its JobState, an InvalidValue carrying data, a generated dispatch that
+// JobState without its JobState, an InvalidValue carrying data, a generated dispatch that
 // drops a refusal, and an archive that does not round-trip the refusals.
 #[test]
 fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answering() {
@@ -3126,7 +3126,7 @@ fn ordinary_and_meta_refusals_share_unknown_backend_and_dispatch_through_answeri
 }
 
 // RC3/RC4 Datom spelling of the refusals. Catches a renamed refusal, an InvalidValue that
-// takes an argument, an InProgress without its JobState, and the pre-repair meta shape in
+// takes an argument, an JobState without its JobState, and the pre-repair meta shape in
 // which Refused carried the backend name directly.
 #[cfg(feature = "datom")]
 #[test]
@@ -3623,13 +3623,13 @@ fn datom_spells_the_retranscription_answers_nothing_heard_and_the_delivery_set()
     assert!(decode::<Set>("RetranscriptionDelivery.Nowhere").is_err());
 }
 
-// The InProgress invariant: Requeue refuses every job that is Recording, Transcribing or
-// Waiting with InProgress carrying its current JobState, however the job reached that state,
+// The JobState invariant: Requeue refuses every job that is Recording, Transcribing or
+// Waiting with JobState carrying its current JobState, however the job reached that state,
 // and requeues every terminal job with kept audio. Catches a Requeue that resets an in-progress
 // job reached by a route other than the plain one (Interrupt, Recover after reopen, an earlier
-// Requeue, a Waiting job held behind an earlier one under AsRecorded), an InProgress carrying
+// Requeue, a Waiting job held behind an earlier one under AsRecorded), an JobState carrying
 // a stale state, a refusal that commits a change, and a terminal state refused. Requeue of a
-// Cancelled job is accepted on the reading that InProgress is ruled for Recording, Transcribing
+// Cancelled job is accepted on the reading that JobState is ruled for Recording, Transcribing
 // and Waiting alone (the producer seams), with vision/listener/1.md's "Retranscribe hears a
 // job's kept audio anew"; no ruling names Cancelled itself.
 #[test]

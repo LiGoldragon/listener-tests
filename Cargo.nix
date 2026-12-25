@@ -959,13 +959,13 @@ rec {
       };
       "listener-emission" = rec {
         crateName = "listener-emission";
-        version = "1.8.1";
+        version = "1.9.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd";
-          sha256 = "184r44fx1k5z5qn89z2jg7llkhc2c7da5c79qhxb1vvjmrbzrlyl";
+          rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6";
+          sha256 = "02d7vg8xqv7pbxdg3rsyb1iimpglb2bdllpgmc1wnm07yrs1wrkv";
         };
         libName = "listener_emission";
         dependencies = [
@@ -1067,13 +1067,13 @@ rec {
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "1.8.1";
+        version = "1.9.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd";
-          sha256 = "184r44fx1k5z5qn89z2jg7llkhc2c7da5c79qhxb1vvjmrbzrlyl";
+          rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6";
+          sha256 = "02d7vg8xqv7pbxdg3rsyb1iimpglb2bdllpgmc1wnm07yrs1wrkv";
         };
         libName = "listener_memory";
         dependencies = [
@@ -1127,13 +1127,13 @@ rec {
       };
       "listener-place" = rec {
         crateName = "listener-place";
-        version = "1.8.1";
+        version = "1.9.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd";
-          sha256 = "184r44fx1k5z5qn89z2jg7llkhc2c7da5c79qhxb1vvjmrbzrlyl";
+          rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6";
+          sha256 = "02d7vg8xqv7pbxdg3rsyb1iimpglb2bdllpgmc1wnm07yrs1wrkv";
         };
         libName = "listener_place";
         dependencies = [
@@ -1266,13 +1266,13 @@ rec {
       };
       "listener-wire" = rec {
         crateName = "listener-wire";
-        version = "1.8.1";
+        version = "1.9.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "b6f41dfd5eae31d03518742cf0c5fd6207ba9dcd";
-          sha256 = "184r44fx1k5z5qn89z2jg7llkhc2c7da5c79qhxb1vvjmrbzrlyl";
+          rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6";
+          sha256 = "02d7vg8xqv7pbxdg3rsyb1iimpglb2bdllpgmc1wnm07yrs1wrkv";
         };
         libName = "listener_wire";
         dependencies = [
