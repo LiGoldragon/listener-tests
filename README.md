@@ -4,7 +4,7 @@ Independent tests of the Listener: what its memory keeps and answers (`tests/mem
 the kernel refuses (`tests/kernel_refusals.rs`), its two contracts as they are spelled and as they cross a socket
 (`tests/contracts.rs`), and runtime scenarios that run the built Listener binaries end to end (`runtime/`).
 
-Version 0.12.0 tests Listener 4.0.0. The Listener's memory and its three contracts are pinned in `Cargo.toml`,
+Version 0.13.0 tests Listener 5.0.0. The Listener's memory and its three contracts are pinned in `Cargo.toml`,
 the contracts at the revs that Listener pins. UPGRADES.md lists every version.
 
 ## Tests of the memory and the contracts

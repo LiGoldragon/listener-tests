@@ -438,7 +438,7 @@ class Rig:
                      source="fixture.monitor", sources=sources, nodes=info.get("nodes_after"))
 
     def listener(self, datom, **kw):
-        if datom == "Begin" or datom.startswith("BeginCustom"):
+        if datom == "Begin":
             self.assert_private_recording()
         return self.call("translator", datom, **kw)
 
@@ -503,8 +503,7 @@ UNOBSERVED = ("Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
 BACKEND_CAUSES = KEY_CAUSES + (
     "AudioUnreadable", "StreamStalled", "DeadlineReached", "AddressRefused", "Network", "Service",
     "ServiceClosed", "ResponseMalformed", "RuntimeUnbuilt", "NothingHeard") + UNOBSERVED
-COPY_CAUSES = ("Untuned", "Unstarted", "Stopped", "TextNotTakenWhole", "FailedTool", "ProcessSignal") + UNOBSERVED
-PASTE_CAUSES = COPY_CAUSES + ("WrongArguments", "NoFocusedWindow", "FocusUnknown", "FocusMoved")
+CALL_CAUSES = ("Untuned", "Unstarted", "Stopped", "TextNotTakenWhole", "FailedTool", "ProcessSignal") + UNOBSERVED
 INTERRUPTION_CAUSES = ("MicrophoneLost", "Unwritable", "Gap")
 DETAILED_CAUSES = ("Unstarted", "Stopped", "FailedTool", "ProcessSignal", "Network", "Service", "ServiceClosed",
                    "RuntimeUnbuilt")
@@ -519,9 +518,9 @@ def words(prefix="rig:", **sentences):
         said.update({cause: text for cause, text in sentences.items() if cause in said})
         return "{ «%s %s» ⦃ %s ⦄ }" % (prefix, title, " ".join(
             "%s.«%s»" % (cause, text) for cause, text in said.items() if text is not None))
-    return "{ %s { «%s Exhausted» «%s nothing heard» } { «%s Copied» «%s copied» } %s %s %s }" % (
-        told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix, prefix, prefix,
-        told("NotPasted", PASTE_CAUSES, "paste"), told("NotCopied", COPY_CAUSES, "copy"),
+    return "{ %s { «%s Copied» «%s copied» } %s %s %s }" % (
+        told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix,
+        told("NotPasted", CALL_CAUSES, "paste"), told("NotCopied", CALL_CAUSES, "copy"),
         told("RecordingInterrupted", INTERRUPTION_CAUSES, "recording"))
 
 
@@ -541,10 +540,8 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
                  delivery="Pasted", retranscription_delivery="Copied", sequence="AsRecorded",
                  audio_kept="Forever", text_kept="Forever",
                  live=False, stall=5,
-                 start_deadline=2, desktop_deadline=5, live_shortest=0,
-                 live_chunk=100, backend_timeout=20, capacity=64):
-    protocol = ("OpenAiRealtimeTranscription.{ 24000 %d %d }" % (live_chunk, live_shortest) if live
-                else "OpenAiTranscription")
+                 start_deadline=2, desktop_deadline=5, backend_timeout=20):
+    protocol = "OpenAiRealtimeTranscription.{ 24000 100 }" if live else "OpenAiTranscription"
     address = ("ws://127.0.0.1:%d/v1/realtime?intent=transcription" % REALTIME_PORT if live
                else "http://127.0.0.1:%d" % OPENAI_PORT)
     default_backend = ("{ fixture %s %s fixture-model fixture-key en "
@@ -555,12 +552,12 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
     server = "AudioServerAddress.unix:%s" % os.path.join(PA, "xdg", "pulse", "native")
     return (
         "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
-        "%s %d %d %d %d "
+        "%s %d %d %d "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
         "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } }"
     ) % (" ".join(backends), " ".join(order_list), delivery, retranscription_delivery, sequence,
          audio_kept, text_kept,
-         source, audio_dir, stall, start_deadline, desktop_deadline, capacity, server)
+         source, audio_dir, stall, start_deadline, desktop_deadline, server)
 
 
 def make_wav(name, ids):

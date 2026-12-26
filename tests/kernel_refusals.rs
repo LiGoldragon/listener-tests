@@ -15,7 +15,7 @@ const REFUSED: i32 = 71;
 #[ignore = "child of the test below, under a limit of the size of a file"]
 fn commit_child() {
     let directory = PathBuf::from(env::var_os(DIRECTORY).unwrap());
-    let memory = store(&directory).open().unwrap();
+    let mut memory = store(&directory).open().unwrap();
     let result = memory.execute(import("large", 9, &"x".repeat(16 << 20)));
     std::process::exit(if result.is_ok() { 0 } else { REFUSED });
 }
@@ -23,7 +23,7 @@ fn commit_child() {
 #[test]
 fn a_write_the_kernel_refuses_is_an_error_and_leaves_the_store_as_it_was() {
     let directory = TempDir::new().unwrap();
-    let memory = create(directory.path(), Sequence::AsReady);
+    let mut memory = create(directory.path(), Sequence::AsReady);
     memory.execute(import("kept", 1, "kept text")).unwrap();
     let before = memory.inspect().unwrap();
     drop(memory);
@@ -41,7 +41,7 @@ fn a_write_the_kernel_refuses_is_an_error_and_leaves_the_store_as_it_was() {
         .status()
         .unwrap();
     assert_eq!(status.code(), Some(REFUSED), "{status}");
-    let memory = store(directory.path()).open().unwrap();
+    let mut memory = store(directory.path()).open().unwrap();
     assert_eq!(memory.inspect().unwrap(), before);
     memory.execute(import("after", 3, "after text")).unwrap();
 }

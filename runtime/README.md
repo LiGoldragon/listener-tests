@@ -72,7 +72,7 @@ and the subscriber's frames. The rig never reads the store file.
 | --- | --- |
 | `private_source_guard`, `guard_refuses_default`, `guard_refuses_external_server` | The private graph and exact source/server are proven before recording; unsafe configurations fail closed without a capture |
 | `missing_source_refused` | A named source absent from the private graph is refused without falling through to hardware |
-| `realtime_session` | One recording over one websocket session: the sound arrives as it is recorded, one commit after its end, one text; the session's configuration is exact and a short recording is padded to the service's shortest |
+| `realtime_session` | One recording over one websocket session: the sound arrives as it is recorded, one commit after its end, one text; the session's configuration is exact |
 | `realtime_failures` | Each way a session can fail (refused, closed, broken, silent past its time, malformed) is said once by its cause; the audio is kept and no connection is opened again |
 | `live_stall_fallback` | A withheld live completion reaches its deadline and the completed-file backend succeeds without partial live text |
 | `nonblocking_next_recording` | A third press begins the next recording while the previous job is still hearing |
@@ -97,18 +97,18 @@ and the subscriber's frames. The rig never reads the store file.
 | `words_changed_while_running` | The words file is changed while the Listener runs: the next notification is in the new words; earlier ones are not said again |
 | `words_say_what_happened` | What happened is typed and its sentence is found by its name: a status, what a program said, a cause without a detail, and one the file has no sentence for, said by its name |
 | `words_unreadable_refuse_start` | A Translator that cannot read its words ends before it binds a socket |
-| `partial_capture` | The Nexus is killed mid-recording: the file fails `opusinfo` before the next start, is repaired by it, and its text is delivered once |
+| `partial_capture` | The Nexus is killed mid-recording: the next start leaves the file as it is, and its text is delivered once |
 | `cancel_capture_failure` | A missing source is refused; Cancel keeps job and audio; Retranscribe answers its text, copied, and its refusals |
 | `retention_audio`, `retention_text` | Audio and text expire independently; expired audio is removed at the next start; expired text is not recallable |
 | `subscribe_fold`, `subscribe_race` | A subscriber's fold equals the Jobs view, including after a subscription opened mid-flood |
 | `slow_subscriber_meta`, `slow_subscriber_ordinary` | A stopped subscriber past capacity converges by a replacement snapshot and misses no removal |
-| `notify_program` | The notify program is given a title and a sentence; one that fails or hangs does not stop the job settling |
-| `calls_end_by_name` | Each way the call of a program can end is answered by `Recall` and said in the words by its name: untuned, not found, each exit code of the paste, killed, past its deadline, the text not taken whole |
+| `notify_program` | The notify program is given a title and a sentence; one that fails or hangs does not stop the job settling, and is a line of the Translator's log |
+| `calls_end_by_name` | Each way the call of a program can end is answered by `Recall` and said in the words by its name: untuned, not found, an exit code, killed, past its deadline, the text not taken whole |
 | `repeated_restart` | Each of the two programs is killed and started again, then told to end (TERM) and started again, on an idle store: no replay, history intact |
 | `failure_limits` | A backend slower than its timeout fails; a redirect is not followed |
 | `delivery_modes` | A failed paste is said and kept, and not copied; Copied uses only copy; Kept makes no desktop effect and the text stays recallable |
 | `refusals` | Typed refusals (unknown backend, no backend, nothing kept, no such job, invalid value) with no effect |
-| `begin_while_recording_end_when_idle` | `End` with nothing recording answers `Ended.Unchanged` and leaves no job; `Begin` and `BeginCustom` while a job records answer `Begun.Unchanged` and `CustomBegun.Unchanged`, start no job and leave the first recording going (both its utterances reach the kept audio); `End` then answers `Ended.JobId.<id>` of that first job, which is delivered once; a further `End` answers `Ended.Unchanged` |
+| `begin_while_recording_end_when_idle` | `End` with nothing recording answers `Ended.Unchanged` and leaves no job; `Begin` while a job records answers `Begun.Unchanged`, starts no job and leaves the first recording going (both its utterances reach the kept audio); `End` then answers `Ended.JobId.<id>` of that first job, which is delivered once; a further `End` answers `Ended.Unchanged` |
 | `levels_stream` | `Levels` opened during a recording with sound playing answers `Level.Opened.<n>` and then at least three `Level.Changed.<n>` lines, one every configured level interval (50 ms in the rig), some with n above 0, none above 1000 |
 | `retranscribe_copies_only` | A job delivered by paste is asked for again: `Retranscribe` answers when it settles, `Retranscribed.Handed.{ text Copied }`; the text reaches the copy program once and the paste program not at all, and the copy is said. `Configure.RetranscriptionDelivery.Pasted` makes the next one a paste |
 | `nothing_heard` | A backend answers with an empty text: the dictation ends Failed, the failed try is said as `rig: fixture NothingHeard`, nothing is pasted or copied and the audio is kept; `Retranscribe` answers `Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]`, and once the service hears words, `Handed` |

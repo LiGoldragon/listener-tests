@@ -6,7 +6,7 @@ use listener_memory::{
 };
 use meta_signal_listener::Set;
 use signal_listener::JobChange;
-use std::{collections::BTreeMap, fs, sync::Arc, thread};
+use std::{collections::BTreeMap, fs};
 use tempfile::TempDir;
 
 mod support;
@@ -37,10 +37,14 @@ impl Fixture {
         self.memory = None;
         self.memory = Some(store(self.directory.path()).open().unwrap());
     }
-    fn ask(&self, input: Input) -> Output {
-        execute(self.memory(), input, self.moment, None).output
+    fn execute(&mut self, execution: Execution) -> Committed {
+        let memory = self.memory.as_mut().unwrap();
+        memory.execute(execution).unwrap()
     }
-    fn set(&self, set: Set) {
+    fn ask(&mut self, input: Input) -> Output {
+        self.execute(execution(input, self.moment, None)).output
+    }
+    fn set(&mut self, set: Set) {
         assert_eq!(
             self.ask(Input::Apply(set.clone())),
             Output::Applying(Applying::Set(set))
@@ -48,25 +52,19 @@ impl Fixture {
     }
     fn begin(&mut self, id: &str) -> Fresh_Data {
         self.moment += 1;
-        let options = Options {
-            delivery_option: None,
-            backend_name_vector_option: None,
-        };
-        self.begin_with(id, options)
-    }
-    fn begin_with(&self, id: &str, options: Options) -> Fresh_Data {
-        match execute(self.memory(), Input::Admit(options), self.moment, Some(id)).output {
+        let begin = execution(Input::Admit, self.moment, Some(id));
+        match self.execute(begin).output {
             Output::Admitting(Admitting::Fresh(fresh)) => fresh,
             other => panic!("{other:?}"),
         }
     }
-    fn end(&self, id: &str) {
+    fn end(&mut self, id: &str) {
         assert_eq!(
             self.ask(Input::Seal),
             Output::Sealing(Sealing::JobId(job_id(id)))
         );
     }
-    fn heard(&self, id: &str, text: &str) -> Option<String> {
+    fn heard(&mut self, id: &str, text: &str) -> Option<String> {
         self.next(Input::Record(Record_Data {
             job_id: job_id(id),
             hearing: Hearing::Transcript(Transcript {
@@ -75,7 +73,7 @@ impl Fixture {
             }),
         }))
     }
-    fn exhausted(&self, id: &str) -> Option<String> {
+    fn exhausted(&mut self, id: &str) -> Option<String> {
         self.next(Input::Record(Record_Data {
             job_id: job_id(id),
             hearing: Hearing::Exhausted(vec![Try {
@@ -84,11 +82,11 @@ impl Fixture {
             }]),
         }))
     }
-    fn finish(&self, id: &str) -> Option<String> {
+    fn finish(&mut self, id: &str) -> Option<String> {
         self.next(Input::Finish(job_id(id)))
     }
     /// The text that is to be handed next.
-    fn next(&self, input: Input) -> Option<String> {
+    fn next(&mut self, input: Input) -> Option<String> {
         match self.ask(input) {
             Output::Next(Next::Ready(ready)) => Some(ready.job_id.0),
             Output::Next(Next::Nothing) => None,
@@ -116,30 +114,26 @@ impl Fixture {
             .unwrap()
             .delivery
     }
-    fn requeue(&self, id: &str) -> Requeueing {
+    fn requeue(&mut self, id: &str) -> Requeueing {
         match self.ask(Input::Requeue(job_id(id))) {
             Output::Requeueing(requeueing) => requeueing,
             other => panic!("{other:?}"),
         }
     }
     /// The texts of the history, newest first.
-    fn history(&self) -> Vec<String> {
+    fn history(&mut self) -> Vec<String> {
         match self.ask(Input::Recollect) {
             Output::Recollected(history) => history.into_iter().map(|past| past.text.0).collect(),
             other => panic!("{other:?}"),
         }
     }
-    fn last(&self) -> Option<String> {
+    fn last(&mut self) -> Option<String> {
         match self.ask(Input::Last) {
             Output::Lasting(Lasting::Ready(ready)) => Some(ready.text.0),
             Output::Lasting(Lasting::NothingKept) => None,
             other => panic!("{other:?}"),
         }
     }
-}
-
-fn execute(memory: &Memory, input: Input, moment: i64, id: Option<&str>) -> Committed {
-    memory.execute(execution(input, moment, id)).unwrap()
 }
 
 fn job_id(id: &str) -> JobId {
@@ -154,12 +148,12 @@ fn states<const N: usize>(states: [(&str, State); N]) -> BTreeMap<String, State>
 fn a_store_is_opened_as_it_was_left_and_one_opens_it_at_a_time() {
     let mut fixture = Fixture::new(Sequence::AsReady);
     fixture.dictate("one", "one");
-    fixture.memory().execute(import("old", 0, "old")).unwrap();
+    fixture.execute(import("old", 0, "old"));
     fixture.set(Set::Kilobits(Kilobits(40)));
     let left = fixture.memory().inspect().unwrap();
     assert!(matches!(
         store(fixture.directory.path()).open(),
-        Err(Error::StoreHeld)
+        Err(Error::Storage(_))
     ));
     fixture.reopen();
     assert_eq!(fixture.memory().inspect().unwrap(), left);
@@ -177,22 +171,6 @@ fn a_store_is_opened_as_it_was_left_and_one_opens_it_at_a_time() {
         Err(Error::StoreAlreadyExists)
     ));
     assert_eq!(fs::read(&foreign).unwrap(), b"not a store");
-}
-
-#[test]
-fn calls_at_the_same_instant_are_all_kept() {
-    let fixture = Fixture::new(Sequence::AsReady);
-    let memory = Arc::new(fixture.memory.unwrap());
-    let threads: Vec<_> = (0..8)
-        .map(|n| {
-            let memory = memory.clone();
-            thread::spawn(move || memory.execute(import(&n.to_string(), n, "text")).unwrap())
-        })
-        .collect();
-    threads
-        .into_iter()
-        .for_each(|thread| drop(thread.join().unwrap()));
-    assert_eq!(memory.inspect().unwrap().job_vector.len(), 8);
 }
 
 #[test]
@@ -221,7 +199,7 @@ fn texts_are_handed_one_at_a_time_as_recorded_or_as_ready() {
         );
         let twice = execution(Input::Finish(job_id("third")), 9, None);
         assert!(matches!(
-            fixture.memory().execute(twice),
+            fixture.memory.as_mut().unwrap().execute(twice),
             Err(Error::WrongState(_))
         ));
     }
@@ -236,11 +214,10 @@ fn one_records_at_a_time_and_an_end_is_of_the_one_that_records() {
         Output::Dropping(Dropping::NothingRecording)
     );
     fixture.begin("one");
-    let again = Input::Admit(Options {
-        delivery_option: None,
-        backend_name_vector_option: None,
-    });
-    assert_eq!(fixture.ask(again), Output::Admitting(Admitting::Running));
+    assert_eq!(
+        fixture.ask(Input::Admit),
+        Output::Admitting(Admitting::Running)
+    );
     fixture.end("one");
     fixture.begin("two");
     // The end of a recording that is over is not the end of the one that runs.
@@ -261,53 +238,43 @@ fn one_records_at_a_time_and_an_end_is_of_the_one_that_records() {
 }
 
 #[test]
-fn a_recording_begins_with_what_is_set_or_asked_and_keeps_it() {
+fn a_recording_begins_with_what_is_set_and_keeps_it() {
     let mut fixture = Fixture::new(Sequence::AsReady);
     fixture.set(Set::Backend(backend("other")));
     let begun = fixture.begin("plain");
     fixture.end("plain");
-    fixture.set(Set::Delivery(Delivery::Kept));
+    fixture.set(Set::Delivery(Delivery::Copied));
+    fixture.set(Set::Order(vec![BackendName("other".into())]));
     fixture.set(Set::Kilobits(Kilobits(64)));
     fixture.set(Set::AudioDirectory(AudioDirectory(Directory(
         "/fixture/after".into(),
     ))));
-    let asked = Options {
-        delivery_option: Some(Delivery::Copied),
-        backend_name_vector_option: Some(vec![BackendName("other".into())]),
-    };
-    let custom = fixture.begin_with("custom", asked);
+    let later = fixture.begin("later");
     assert_eq!(begun.kilobits, Kilobits(24));
     assert_eq!(begun.audio_location.directory.0, "/fixture/audio");
-    assert_eq!(custom.kilobits, Kilobits(64));
-    assert_eq!(custom.audio_location.directory.0, "/fixture/after");
+    assert_eq!(later.kilobits, Kilobits(64));
+    assert_eq!(later.audio_location.directory.0, "/fixture/after");
     let record = fixture.memory().inspect().unwrap();
-    let [plain, custom] = &record.job_vector[..] else {
+    let [plain, later] = &record.job_vector[..] else {
         panic!("{record:?}")
     };
     assert_eq!(plain.delivery, Delivery::Pasted);
     assert_eq!(plain.backend_name_vector[0].0, "speech");
-    assert_eq!(custom.delivery, Delivery::Copied);
-    assert_eq!(custom.backend_name_vector[0].0, "other");
+    assert_eq!(later.delivery, Delivery::Copied);
+    assert_eq!(later.backend_name_vector[0].0, "other");
 
-    fixture.end("custom");
-    let named = |name: &[&str]| {
-        Input::Admit(Options {
-            delivery_option: None,
-            backend_name_vector_option: Some(
-                name.iter()
-                    .map(|name| BackendName((*name).into()))
-                    .collect(),
-            ),
-        })
-    };
+    fixture.end("later");
+    // The order may name one that is not there, or was taken out; a recording does not begin with it.
+    fixture.set(Set::RemoveBackend(BackendName("other".into())));
     assert_eq!(
-        fixture.ask(named(&["speech", "nobody"])),
+        fixture.ask(Input::Admit),
         Output::Admitting(Admitting::UnknownBackend(UnknownBackend(BackendName(
-            "nobody".into()
+            "other".into()
         ))))
     );
+    fixture.set(Set::Order(Vec::new()));
     assert_eq!(
-        fixture.ask(named(&[])),
+        fixture.ask(Input::Admit),
         Output::Admitting(Admitting::NoBackend)
     );
 }
@@ -395,7 +362,7 @@ fn recall_answers_the_newest_text_and_the_history_is_as_long_as_it_is_set() {
     fixture.begin("silent");
     fixture.end("silent");
     fixture.exhausted("silent");
-    fixture.memory().execute(import("old", -5, "old")).unwrap();
+    fixture.execute(import("old", -5, "old"));
     assert_eq!(fixture.last().as_deref(), Some("two"));
     assert_eq!(fixture.history(), ["two", "one", "old"]);
     fixture.set(Set::HistoryLength(HistoryLength(2)));
@@ -442,7 +409,7 @@ fn text_and_audio_are_kept_each_for_its_own_time() {
 
 #[test]
 fn a_setting_is_taken_whole_or_not_at_all() {
-    let fixture = Fixture::new(Sequence::AsReady);
+    let mut fixture = Fixture::new(Sequence::AsReady);
     fixture.set(Set::Backend(backend("other")));
     for term in ["one", "two", "one"] {
         fixture.set(Set::Term(Term(term.into())));
@@ -450,20 +417,11 @@ fn a_setting_is_taken_whole_or_not_at_all() {
     fixture.set(Set::RemoveTerm(Term("one".into())));
     let before = fixture.memory().inspect().unwrap();
     assert_eq!(before.configuration.term_vector, [Term("two".into())]);
-    let name = |name: &str| BackendName(name.into());
-    let unknown = |set: Set, name: BackendName| {
-        assert_eq!(
-            fixture.ask(Input::Apply(set)),
-            Output::Applying(Applying::UnknownBackend(UnknownBackend(name)))
-        )
-    };
-    unknown(
-        Set::Order(vec![name("other"), name("nobody")]),
-        name("nobody"),
+    let nobody = BackendName("nobody".into());
+    assert_eq!(
+        fixture.ask(Input::Apply(Set::RemoveBackend(nobody.clone()))),
+        Output::Applying(Applying::UnknownBackend(UnknownBackend(nobody)))
     );
-    unknown(Set::RemoveBackend(name("nobody")), name("nobody"));
-    // One that the order names is not taken out.
-    unknown(Set::RemoveBackend(name("speech")), name("speech"));
     let mut recording = before.configuration.recording_settings.clone();
     recording.sample_rate = SampleRate(44_100);
     for set in [
@@ -477,7 +435,6 @@ fn a_setting_is_taken_whole_or_not_at_all() {
         );
     }
     assert_eq!(fixture.memory().inspect().unwrap(), before);
-    fixture.set(Set::RemoveBackend(name("other")));
 }
 
 /// Who follows the jobs holds what a fresh question would answer.
@@ -496,15 +453,11 @@ fn the_changes_told_make_the_jobs_that_are_answered() {
         backend_name: BackendName("speech".into()),
         text: Text("text".into()),
     });
-    let admit = Input::Admit(Options {
-        delivery_option: None,
-        backend_name_vector_option: None,
-    });
     for (input, id, told) in [
         (Input::Seal, None, 1),
-        (admit.clone(), Some("two"), 1),
+        (Input::Admit, Some("two"), 1),
         (Input::Drop, None, 1),
-        (admit, Some("three"), 1),
+        (Input::Admit, Some("three"), 1),
         (heard("one", transcript), None, 1),
         (Input::Finish(job_id("one")), None, 1),
         (Input::Requeue(job_id("one")), None, 1),
@@ -521,7 +474,7 @@ fn the_changes_told_make_the_jobs_that_are_answered() {
         (Input::Prune, None, 0),
     ] {
         let question = format!("{input:?}");
-        let changes = execute(fixture.memory(), input, 9, id).changes;
+        let changes = fixture.execute(execution(input, 9, id)).changes;
         assert_eq!(changes.job_change_vector.len(), told, "{question}");
         for change in changes.job_change_vector {
             match change {

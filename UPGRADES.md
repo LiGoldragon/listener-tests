@@ -1,5 +1,14 @@
 # Upgrades
 
+## 0.13.0 — Listener 5.0.0: less behind the scenes
+
+- `partial_capture` and `streaming_crash_recovery`: the file of an interrupted recording is left as it is by the next
+  start, and heard. `calls_end_by_name` has one exit code of the paste in place of five.
+- What the scenarios asked of `BeginCustom`, `Exhausted`, `PublicationCapacity`, the terms in a file service's
+  prompt and an `Order` refused for a name is gone; `failure` and `refusals` ask it of `Begin`. `notify_program` also
+  looks for the line of each notice that was not shown.
+- The test of two calls to one memory at the same instant is gone with the memory's own lock: it has one owner.
+
 ## 0.12.0 — Listener 4.0.0: two programs in one place; the tests of the memory written anew
 
 - Runtime rig: the Nexus and the Translator are started one by one in the scenario's `state` directory, and a

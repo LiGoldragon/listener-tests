@@ -49,9 +49,9 @@ fn answers() -> Vec<(&'static str, signal_listener::Output)> {
             Output::Recalled(handed(Handing::Pasted)),
         ),
         (
-            "Recalled.{ «two words» NotPasted.PasteCallEnd.PasteExit.FocusMoved }",
+            "Recalled.{ «two words» NotPasted.PasteCallEnd.TextNotTakenWhole }",
             Output::Recalled(handed(Handing::NotPasted(NotPasted::PasteCallEnd(
-                PasteCallEnd::PasteExit(PasteExit::FocusMoved),
+                PasteCallEnd::TextNotTakenWhole,
             )))),
         ),
         (

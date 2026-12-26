@@ -20,7 +20,6 @@ pub fn configuration(sequence: Sequence) -> Configuration {
         stall: Stall(Seconds(5)),
         start_deadline: StartDeadline(Seconds(2)),
         desktop_deadline: DesktopDeadline(Seconds(5)),
-        publication_capacity: PublicationCapacity(16),
         recording_settings: RecordingSettings {
             pulse_server: PulseServer::AudioServerAddress(AudioServerAddress(
                 "unix:/fixture/pulse".into(),
