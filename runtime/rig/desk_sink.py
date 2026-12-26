@@ -5,7 +5,7 @@ It reads the exact text from standard input (as the Translator supplies it),
 records what it received, and then behaves as CONTROL says for its kind:
 
   ok    exit 0, the text is delivered
-  fail  exit 3, the program reports a failure (after recording the receipt)
+  fail  exit 7, the program reports a failure (after recording the receipt)
   gate  record the receipt, then block until the harness opens the FIFO
         GATE_<kind> (a writer releases it); then exit 0
 
@@ -62,9 +62,9 @@ def main():
     append({"event": "received", "kind": KIND, "seq": seq, "pid": os.getpid(),
             "text": text, "bytes": len(data), "planned": planned})
     if planned == "fail":
-        append({"event": "exit", "kind": KIND, "seq": seq, "pid": os.getpid(), "status": 3})
+        append({"event": "exit", "kind": KIND, "seq": seq, "pid": os.getpid(), "status": 7})
         sys.stderr.write("planned failure")
-        sys.exit(3)
+        sys.exit(7)
     if planned == "gate":
         if forks():
             grandchild = subprocess.Popen(

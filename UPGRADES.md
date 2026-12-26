@@ -1,5 +1,13 @@
 # Upgrades
 
+## 0.11.0 — Listener 3.0.0: the programs are the Translator's
+
+- Runtime rig: the four programs are written in `programs.datom`, compiled by `listener-compile`, and changed
+  on the `tuning` socket. A notification is one call of the notify program, `rig/bin/notify`, so there is no
+  session bus. `calls_end_by_name` is new: each way a call can end is answered and said by its name.
+  `notify_program` stands in for `notify_typed`.
+- The Rust oracles in `tests/` still do not compile; they follow the Listener's next version.
+
 ## 0.10.0 — Listener 2.0.0: one file, one session, one text
 
 - Runtime rig: every scenario of a cut recording, a second raw file, a connection opened again and

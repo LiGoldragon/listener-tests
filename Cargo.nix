@@ -959,13 +959,13 @@ rec {
       };
       "listener-emission" = rec {
         crateName = "listener-emission";
-        version = "2.0.0";
+        version = "3.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "0f58e685325167547250308c2f90e19b3e83e114";
-          sha256 = "16yldz0m2qibhz734dw8k5ysmh6f82nrkhx19yrfx1dpdidmpaqf";
+          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
+          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
         };
         libName = "listener_emission";
         dependencies = [
@@ -985,6 +985,17 @@ rec {
             usesDefaultFeatures = false;
             features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
           }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract";
+            rename = "calls";
+          }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
         ];
         buildDependencies = [
           {
@@ -993,19 +1004,19 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "listener-library/datom" ];
-          "emitting" = [ "datom" "dep:base64" "dep:futures-util" "dep:listener-place" "dep:listener-recording" "listener-place/datom" "dep:ogg" "dep:serde_json" "dep:signal" "dep:tokio" "dep:tokio-tungstenite" "dep:translator-contract" "dep:ureq" "dep:zbus" ];
+          "datom" = [ "calls/datom" "dep:datom-codec" "dep:protos" "listener-library/datom" ];
+          "emitting" = [ "datom" "dep:base64" "dep:calling" "dep:futures-util" "dep:listener-place" "dep:listener-recording" "listener-place/datom" "dep:ogg" "dep:serde_json" "dep:signal" "dep:tokio" "dep:tokio-tungstenite" "dep:translator-contract" "dep:ureq" ];
         };
       };
       "listener-library" = rec {
         crateName = "listener-library";
-        version = "0.10.0";
+        version = "0.11.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener-library";
-          rev = "9ad1b08be94b929bd6aa2239aafc18a7dce7af61";
-          sha256 = "0b3cji4grk1130xnn2crvs839dhf9ajwmnql2siqdwj0f91i5hp1";
+          rev = "3074c9c540ed63e818a23bc08a489101151b3d6d";
+          sha256 = "0p5f08f0x86gpwna9ayxsq3zvxibsv89b85nd0350m5knh6bvf2i";
         };
         libName = "listener_library";
         dependencies = [
@@ -1053,6 +1064,11 @@ rec {
             usesDefaultFeatures = false;
             features = [ "io-util" "macros" "net" "process" "rt" "rt-multi-thread" "signal" "sync" "time" "tracing" ];
           }
+          {
+            name = "translator-contract";
+            packageId = "translator-contract";
+            usesDefaultFeatures = false;
+          }
         ];
         buildDependencies = [
           {
@@ -1061,19 +1077,19 @@ rec {
           }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "nexus/datom" "signal/datom" ];
+          "datom" = [ "dep:datom-codec" "nexus/datom" "signal/datom" "translator-contract/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" ];
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "2.0.0";
+        version = "3.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "0f58e685325167547250308c2f90e19b3e83e114";
-          sha256 = "16yldz0m2qibhz734dw8k5ysmh6f82nrkhx19yrfx1dpdidmpaqf";
+          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
+          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
         };
         libName = "listener_memory";
         dependencies = [
@@ -1127,13 +1143,13 @@ rec {
       };
       "listener-place" = rec {
         crateName = "listener-place";
-        version = "2.0.0";
+        version = "3.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "0f58e685325167547250308c2f90e19b3e83e114";
-          sha256 = "16yldz0m2qibhz734dw8k5ysmh6f82nrkhx19yrfx1dpdidmpaqf";
+          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
+          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
         };
         libName = "listener_place";
         dependencies = [
@@ -1177,7 +1193,7 @@ rec {
       };
       "listener-tests" = rec {
         crateName = "listener-tests";
-        version = "0.10.0";
+        version = "0.11.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "listener_tests";
@@ -1266,13 +1282,13 @@ rec {
       };
       "listener-wire" = rec {
         crateName = "listener-wire";
-        version = "2.0.0";
+        version = "3.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "0f58e685325167547250308c2f90e19b3e83e114";
-          sha256 = "16yldz0m2qibhz734dw8k5ysmh6f82nrkhx19yrfx1dpdidmpaqf";
+          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
+          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
         };
         libName = "listener_wire";
         dependencies = [
@@ -1453,13 +1469,13 @@ rec {
       };
       "meta-signal-listener" = rec {
         crateName = "meta-signal-listener";
-        version = "3.0.0";
+        version = "4.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-listener";
-          rev = "c09f5d6a374b8acef0cbba1b93e3b730653c8225";
-          sha256 = "153ma4gc6j33b1kdkrf4dakps54zrgdw3afp3j986g1rjhsdh1qz";
+          rev = "3c81e763dc1449f730d0d33620b77649ac44ddf6";
+          sha256 = "142rb1f30jlgr6fvckmh0fblvzi3bjg0vcpgdbydlqdj448bqifg";
         };
         libName = "meta_signal_listener";
         dependencies = [
@@ -2408,13 +2424,13 @@ rec {
       };
       "signal-listener" = rec {
         crateName = "signal-listener";
-        version = "3.0.0";
+        version = "4.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-listener";
-          rev = "861600e98deeec5a21d7324ca763ac3bbe41d948";
-          sha256 = "0fryyga7avqh8bmr3km31bmv7pgpkjj48dkjps99wkv4ba8dkp92";
+          rev = "c19aa47653a1414b301aec4e17be68a1a946ac48";
+          sha256 = "0rdimbwhqrd1ffsmvr8lirw1kxfkrczs93h47mgl79fsf5yc393z";
         };
         libName = "signal_listener";
         dependencies = [
@@ -2965,6 +2981,45 @@ rec {
           "unix" = [ "dep:libc" "dep:nix" ];
         };
         resolvedDefaultFeatures = [ "unix" ];
+      };
+      "translator-contract" = rec {
+        crateName = "translator-contract";
+        version = "0.1.0";
+        edition = "2024";
+        workspace_member = null;
+        src = pkgs.fetchgit {
+          url = "https://github.com/LiGoldragon/translator";
+          rev = "9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163";
+          sha256 = "01fl1a8dvlili7bfww6zxmyqjqdh7jpbs5b5mwxcmsafjxan581z";
+        };
+        libName = "translator_contract";
+        dependencies = [
+          {
+            name = "datom-codec";
+            packageId = "datom-codec";
+            optional = true;
+          }
+          {
+            name = "nexus";
+            packageId = "nexus";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "rkyv";
+            packageId = "rkyv";
+            usesDefaultFeatures = false;
+            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
+          }
+          {
+            name = "signal";
+            packageId = "signal";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "datom" = [ "dep:datom-codec" "nexus/datom" "signal/datom" ];
+        };
+        resolvedDefaultFeatures = [ "datom" ];
       };
       "unicode-ident" = rec {
         crateName = "unicode-ident";

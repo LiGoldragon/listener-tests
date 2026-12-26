@@ -182,8 +182,6 @@ def opus_check(path):
 
 def stack(rig, config=None, capacity=64, pulse=True):
     rig.prepare()
-    rig.start_dbus()
-    rig.start_notify()
     rig.start_http()
     rig.start_realtime()
     rig.start_pulse()
@@ -454,8 +452,7 @@ def s_failure(rig, c):
     st = wait_job_gone_or_failed(rig, f1["job"])
     c.ok("F1 fallback: job delivered from the second backend", st == "gone", st)
     fails = wait_notify(rig, "rig: BackendFailed")
-    c.ok("F1 the failed attempt is notified through the typed Notify, and the service accepted it",
-         any(n.get("decision") == "accepted" and "rig: fixture Service 500" in json.dumps(n) for n in fails), fails)
+    c.ok("F1 the failed attempt is told", any("rig: fixture Service 500" in json.dumps(n) for n in fails), fails)
     c.ok("F1 the second backend received the job audio", [h["fields"]["model"] for h in replies(rig)] == ["fixture-model", "second-model"])
     c.ok("F1 desk receives the second backend's text", [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])])
     # F2: every configured backend fails -> exhausted, audio kept, retranscribe later
@@ -509,7 +506,7 @@ def s_failure(rig, c):
     m6 = record(rig, "f6", [9], label="f6-key")
     st = wait_job_gone_or_failed(rig, m6["job"])
     c.ok("F6 a credential the program cannot supply fails the job before any request", st == "Failed" and len(rig.http_log()) == before, (st, len(rig.http_log()) - before))
-    c.ok("F6 the credential failure is notified", len(wait_notify(rig, "rig: fixture KeyUnsupplied")) >= 1)
+    c.ok("F6 the credential failure is notified", len(wait_notify(rig, "rig: fixture FailedTool 4")) >= 1)
 
 
 def assert_paste_ended(rig, c, what):
@@ -1019,31 +1016,73 @@ def s_slow_subscriber_ordinary(rig, c):
     c.ok("overflow reached the subscriber as a replacement snapshot or a full frame sequence", kinds["Subscribed.Lagged"] >= 1 or kinds["Subscribed.Changed"] > 1000, kinds)
 
 
-def s_notify_typed(rig, c):
-    """Typed Notify judged by the fixture service's own acceptance or refusal, not by stderr."""
-    stack(rig, config=R.config_datom())
-    rig.set_notify("accept")
+def s_notify_program(rig, c):
+    """A notice is a call of the notify program; one that fails, does not end or is not set stops nothing."""
+    stack(rig, config=R.config_datom(desktop_deadline=1))
+    for mode, ids in (("accept", [3]), ("refuse", [7]), ("hang", [9])):
+        rig.set_notify(mode)
+        rig.set_http_plan(openai=[{"do": "status", "code": 500}])
+        job = record(rig, "nt-" + mode, ids, label="notify-" + mode)
+        c.ok("%s: the job settles" % mode, wait_job_gone_or_failed(rig, job["job"]) == "Failed")
+        both = [wait_notify(rig, '"decision": "%s", "summary": "rig: %s"' % (mode, title)) for title in ("BackendFailed", "Exhausted")]
+        c.ok("%s: the notify program was given both notices" % mode, all(both), both)
+    told = len(rig.notify_log())
+    held = rig.tune(notify=None)
+    c.ok("the tuning answers with what is held", squashed(held) == R.programs(notify=None).replace("[  ]", "[]"), held)
     rig.set_http_plan(openai=[{"do": "status", "code": 500}])
-    a = record(rig, "nt-accept", [3], label="nt-accept")
-    wait_job_gone_or_failed(rig, a["job"])
-    acc = [n for n in rig.notify_log() if n.get("event") == "notify" and n.get("decision") == "accepted"]
-    c.ok("accepted: the service answered a u32 id and logged it as accepted", len(acc) >= 1 and isinstance(acc[-1].get("id"), int), acc[-1:])
-    rig.set_notify("refuse")
-    rig.set_http_plan(openai=[{"do": "status", "code": 500}])
-    b = record(rig, "nt-refuse", [7], label="nt-refuse")
-    wait_job_gone_or_failed(rig, b["job"])
-    refused = [n for n in rig.notify_log() if n.get("event") == "notify" and n.get("decision") == "refused"]
-    c.ok("refused: the service returned a D-Bus error and logged it as refused", len(refused) >= 1, refused[-1:])
-    st = wait_job_gone_or_failed(rig, b["job"])
-    c.ok("a refused notification does not stop the job settling (exhausted, Failed)", st == "Failed", st)
-    rig.set_notify("badtype")
-    rig.set_http_plan(openai=[{"do": "status", "code": 500}])
-    d = record(rig, "nt-badtype", [9], label="nt-badtype")
-    wait_job_gone_or_failed(rig, d["job"])
-    bad = [n for n in rig.notify_log() if n.get("event") == "notify" and n.get("decision") == "badtype"]
-    c.note("badtype (a string where a u32 is required) reached the service", len(bad), grade="observation")
-    rig.set_notify("accept")
-    c.note("notify log decisions", [(n.get("decision"), n.get("summary")) for n in rig.notify_log() if n.get("event") == "notify"], grade="observation")
+    job = record(rig, "nt-none", [3], label="notify-none")
+    c.ok("with no notify program set the job settles, and nothing is told",
+         wait_job_gone_or_failed(rig, job["job"]) == "Failed" and len(rig.notify_log()) == told)
+
+
+def s_calls_end_by_name(rig, c):
+    """Each way the call of a program can end is answered and told by its name; the programs are tuned
+    while the Listener runs, and read at each call."""
+    stack(rig, config=R.config_datom(desktop_deadline=1))
+    job = record(rig, "ce", [3], label="calls")
+    c.ok("the text is pasted", wait_job_gone_or_failed(rig, job["job"]) == "gone")
+    sh = lambda script: ["/bin/sh", "-c", script]
+    ends = [
+        ("Untuned", None),
+        ("Unstarted.NotFound", "/no/such/program"),
+        ("Unstarted.NotPermitted", R.STATE),
+        ("Stopped.TimedOut", sh("cat; sleep 9")),
+        ("Stopped.OutputTooLarge", sh("cat; exec yes")),
+        ("TextNotTakenWhole", sh("true")),
+        ("ProcessSignal.Terminate", sh("cat; kill -TERM $$")),
+    ]
+    paste = ends + [
+        ("PasteExit.WrongArguments", sh("cat; exit 2")),
+        ("PasteExit.NoFocusedWindow", sh("cat; exit 3")),
+        ("PasteExit.FocusUnknown", sh("cat; exit 4")),
+        ("PasteExit.FocusMoved", sh("cat; exit 5")),
+        ("PasteExit.FailedTool.{ 6 why }", sh("cat; printf why >&2; exit 6")),
+    ]
+    copy = ends + [("CopyExit.FailedTool.{ 3 why }", sh("cat; printf why >&2; exit 3"))]
+    for call, name, head, cases in (("PasteCallEnd", "paste", "NotPasted", paste), ("CopyCallEnd", "copy", "NotCopied", copy)):
+        if name == "copy":
+            rig.meta("Configure.Delivery.Copied")
+            copied = record(rig, "ce-copy", [7], label="calls-copy")
+            wait_job_gone_or_failed(rig, copied["job"])
+            text = expected_text([7])
+        else:
+            text = expected_text([3])
+        for end, program in cases:
+            rig.tune(**{name: program})
+            told = len(said(rig))
+            _, out, _ = rig.listener("Recall", label="%s-%s" % (name, end))
+            c.ok("%s: %s is answered" % (name, end), answered(out, "Recalled.{ «%s» %s.%s.%s }" % (text, head, call, end)), out)
+            rig.wait_for(lambda: len(said(rig)) > told)
+            cause = next(word for word in end.replace(".", " ").split() if word not in ("PasteExit", "CopyExit"))
+            c.ok("%s: %s is told by its name" % (name, end),
+                 len(said(rig)) == told + 1 and said(rig)[told][1].startswith("rig: %s %s" % (name, cause)), said(rig)[told:])
+        rig.tune()
+        _, out, _ = rig.listener("Recall", label=name + "-tuned-back")
+        c.ok("%s: tuned back, the text is handed" % name, answered(out, "Recalled.{ «%s» %s }" % (text, {"paste": "Pasted", "copy": "Copied"}[name])), out)
+    for end, program in (("Untuned", None), ("NoKey", sh("true")), ("FailedTool.{ 1 why }", sh("printf why >&2; exit 1"))):
+        rig.tune(key=program)
+        _, out, _ = rig.listener("Retranscribe." + job["job"], label="key-" + end)
+        c.ok("key: %s is answered" % end, answered(out, untranscribed(("fixture", "KeyUnsupplied." + end))), out)
 
 
 def s_repeated_restart(rig, c):
@@ -1156,7 +1195,7 @@ def s_delivery_modes(rig, c):
     c.ok("a paste program that fails is not followed by a copy: the text is kept", st == "gone" and not desk_received(rig, "copy"),
          {"copy": [d.get("text") for d in desk_received(rig, "copy")], "state": st})
     c.ok("the paste failure is notified with the program's status, and nothing else is",
-         bool(wait_notify(rig, "rig: paste ProgramEnded ")) and len(said(rig)) == 1, said(rig))
+         bool(wait_notify(rig, "rig: paste FailedTool ")) and len(said(rig)) == 1, said(rig))
     rc, out, err = rig.listener("History", label="history-after-failed-paste")
     c.ok("the text is in History", "utterance 3" in out, out)
     rig.set_desk(paste="ok", copy="ok")
@@ -1433,7 +1472,7 @@ def s_audio_source_lost(rig, c):
     c.ok("it did not fail or cancel: it goes on to be heard", state in ("Transcribing", "Waiting", "gone"), state)
     interrupted = wait_notify(rig, "rig: RecordingInterrupted")
     c.ok("one notification says the recording was interrupted, by the loss of its microphone",
-         [(n.get("body"), n.get("decision")) for n in interrupted] == [("rig: recording MicrophoneLost", "accepted")],
+         [(n.get("body"), n.get("decision")) for n in interrupted] == [("rig: recording MicrophoneLost", "accept")],
          interrupted)
     st = wait_job_gone_or_failed(rig, jid, timeout=40)
     c.ok("the audio recorded before the loss is transcribed and delivered", st == "gone", st)
@@ -1473,8 +1512,8 @@ def said(rig):
 
 
 def s_words_changed_while_running(rig, c):
-    """The words file is changed while the Listener runs: the next notification is in the new words, the
-    application's name among them, and no earlier one is said again."""
+    """The words file is changed while the Listener runs: the next notification is in the new words, and no
+    earlier one is said again."""
     stack(rig)
     rig.set_http_plan(openai=[{"do": "status", "code": 500}])
     a = record(rig, "wn-a", [3], label="words-a")
@@ -1492,9 +1531,6 @@ def s_words_changed_while_running(rig, c):
     wait_notify(rig, "rig2: BackendFailed")
     second = [("rig2: BackendFailed", "rig2: fixture Service 500 Internal Server Error: fixture status 500"), ("rig2: Exhausted", "rig2: nothing heard")]
     c.ok("the second job's are said in the new words, and nothing is said twice", sorted(said(rig)) == sorted(first + second), said(rig))
-    names = [n.get("app_name") for n in rig.notify_log() if n.get("event") == "notify"]
-    c.ok("each is shown under the application's name of its words", names == ["rig: Listener"] * 2 + ["rig2: Listener"] * 2,
-         names)
 
 
 def s_words_say_what_happened(rig, c):
@@ -1511,22 +1547,21 @@ def s_words_say_what_happened(rig, c):
     wait_notify(rig, "rig: BackendFailed", count=3)
     failed = [body for title, body in said(rig) if title == "rig: BackendFailed"]
     c.ok("a status, a cause without a sentence and a cause without a detail are each said whole",
-         failed == ["rig: fixture said 503 Service Unavailable: fixture status 503 today", "ResponseMalformed", "rig: fixture AddressRefused"], failed)
+         failed == ["rig: fixture said 503 Service Unavailable: fixture status 503 today", "Failure ResponseMalformed", "rig: fixture AddressRefused"], failed)
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 20 }"
              % R.OPENAI_PORT, label="typed-address-restore")
     rig.set_desk(paste="fail", copy="ok")
     wait_job_gone_or_failed(rig, record(rig, "tf-detail", [9], label="typed-detail")["job"])
-    wait_notify(rig, "rig: PasteFailed")
+    wait_notify(rig, "rig: NotPasted")
     last = said(rig)[-1:]
     c.ok("a program's failure is said with what the program said",
-         last == [("rig: PasteFailed", "rig: paste ProgramEnded planned failure")], last)
+         last == [("rig: NotPasted", "rig: paste FailedTool 7 planned failure")], last)
 
 
 def s_words_unreadable_refuse_start(rig, c):
     """A Translator that cannot read its words does not start: the pair ends before its sockets are bound."""
     rig.prepare()
-    rig.start_dbus()
-    rig.set_words("{ «rig: Listener» }")
+    rig.set_words("{ rig }")
     refused = None
     try:
         rig.start_pair("Create", 64, R.config_datom())
@@ -1845,7 +1880,8 @@ SCENARIOS = {
     "subscribe_fold": lambda r, c: s_subscribe(r, c),
     "slow_subscriber_meta": lambda r, c: s_slow_subscriber_meta(r, c),
     "slow_subscriber_ordinary": lambda r, c: s_slow_subscriber_ordinary(r, c),
-    "notify_typed": lambda r, c: s_notify_typed(r, c),
+    "notify_program": s_notify_program,
+    "calls_end_by_name": s_calls_end_by_name,
     "repeated_restart": lambda r, c: s_repeated_restart(r, c),
     "unsubmitted": lambda r, c: s_unsubmitted(r, c),
     "subscribe_race": lambda r, c: s_subscribe_race(r, c),

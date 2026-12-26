@@ -1,9 +1,9 @@
 # Listener runtime scenarios
 
 Scenarios that run the built Listener binaries end to end, each in a private stack: a private
-session bus, a private PipeWire graph with one synthetic monitor, loopback transcription fixtures, a notification
-fixture, and a desktop sink that records what the paste and copy programs receive. The live
-Listener, the live Nexus, the real bus and the host audio graph are never addressed.
+PipeWire graph with one synthetic monitor, loopback transcription fixtures, a notify program that writes what it
+is given, and a desktop sink that records what the paste and copy programs receive. The live
+Listener, the live Nexus, his desktop and the host audio graph are never addressed.
 
 ## One command
 
@@ -13,13 +13,13 @@ PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/
 ```
 
 - `LISTENER_BIN_DIR` holds `listener`, `listener-meta`, `listener-pair`, `listener-nexus`,
-  `listener-nexus-engine` and `listener-translator`, built from the candidate source (the packaged
+  `listener-nexus-engine`, `listener-translator` and `listener-compile`, built from the candidate source (the packaged
   `bin/` of the candidate build works). `listener-nexus` execs `listener-nexus-engine` from its own
   directory, so the two stay together.
 - `PULSE_BIN_DIR` holds `paplay`, `parecord` and `pactl`.
 - `audio_source_lost` kills and restarts the private graph's `pipewire`, `wireplumber` and
   `pipewire-pulse`; they are the rig's own, never the host's.
-- Also on `PATH`: `python3` (standard library only), `dbus-daemon`, `opusinfo` (opus-tools), and
+- Also on `PATH`: `python3` (standard library only), `opusinfo` (opus-tools), and
   `ffmpeg` or `opusdec` for the independent oracle, plus `pipewire`, `pipewire-pulse`, `pw-cli`, `pw-dump`
   and `wireplumber` for the isolated graph.
 - `run.sh` exits 0 only when every judged check of every named scenario passes. It prints the
@@ -34,8 +34,14 @@ PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/
 The Translator is started with a file of words. The rig writes its own, `words.datom` in the scenario's
 directory (`words` and `set_words` in `rig/rig.py`): each title and each sentence begins `rig:` and names what
 happened, so a refused address is said as `rig: fixture AddressRefused` and an interrupted recording as
-`rig: recording MicrophoneLost`. A notification found in the fixture's log is therefore matched to the one
+`rig: recording MicrophoneLost`. A notification found in the notify program's log is therefore matched to the one
 sentence that made it; a scenario that changes the words uses the prefix `rig2:`.
+
+## The rig's programs
+
+`programs` in `rig/rig.py` writes `programs.datom` in the state directory, where the pair is started, and
+`listener-compile` makes `programs.signal` of it before the first start. `tune` sends the whole value, with what
+a scenario changes, to the `tuning` socket.
 
 ## How the stack is launched
 
@@ -81,7 +87,7 @@ fresh loopback ports, so stale fixtures cannot satisfy another scenario's readin
 | The transcription result | stand-in | The fixture decodes the uploaded Opus with an independent oracle and answers with the utterance ids |
 | The credential | stand-in | A program prints a fixed fixture key. It is not a credential |
 | Paste and copy | spawning and standard input exercised | The desktop is a sink that writes receipts; a gate holds it blocked on demand |
-| Notification | the D-Bus call exercised | The service is a fixture that accepts, refuses or answers with a wrong type |
+| Notification | the call exercised | The notify program is the rig's own: it accepts, fails or hangs |
 | Process death | exercised | `SIGKILL` of one side of the pair, not power loss; the launcher then stops the other side with SIGTERM |
 
 The judges are not only the Listener's own output: the kept file (`opusinfo` and the oracle), the
@@ -119,7 +125,7 @@ and the subscriber's frames. The rig never reads the store file.
 | `recovery_stopped_while_waiting` | The pair is started with the Translator very late and stopped while the Nexus still waits for it; on the next start the job B that waited behind the job A in hearing is delivered (and A before it), once each, not skipped as Kept |
 | `recovery_claims_wait_for_bind` | Listener 1.3.2: nothing is claimed before the Translator is bound. A job B that waits behind a paste A that was in flight when the Nexus was killed is not claimed by the next start's recovery while the Translator is still unbound; the pair is stopped during that wait and started again, and B's text is delivered once, A's not replayed (on 1.3.1 recovery claimed B at once and the next start settled it Kept, so B was never delivered) |
 | `audio_source_lost` | The private audio server (pipewire-pulse and pipewire of the private graph) is killed mid-capture: the job leaves Recording on its own within a few seconds, with no Cancel; one notification says the recording was interrupted, its microphone lost; the audio recorded before the loss is transcribed and delivered once; with the graph started again the next Begin begins a new job that records and delivers |
-| `words_changed_while_running` | The words file is changed while the Listener runs: the next notification is in the new words, application name included; earlier ones are not said again |
+| `words_changed_while_running` | The words file is changed while the Listener runs: the next notification is in the new words; earlier ones are not said again |
 | `words_say_what_happened` | What happened is typed and its sentence is found by its name: a status, what a program said, a cause without a detail, and one the file has no sentence for, said by its name |
 | `words_unreadable_refuse_start` | A Translator that cannot read its words ends the pair before it binds its sockets |
 | `partial_capture` | The Nexus is killed mid-recording: the file fails `opusinfo` before Open, is repaired on Open, and its text is delivered once |
@@ -127,7 +133,8 @@ and the subscriber's frames. The rig never reads the store file.
 | `retention_audio`, `retention_text` | Audio and text expire independently; expired audio is removed at the next start; expired text is not recallable |
 | `subscribe_fold`, `subscribe_race` | A subscriber's fold equals the Jobs view, including after a subscription opened mid-flood |
 | `slow_subscriber_meta`, `slow_subscriber_ordinary` | A stopped subscriber past capacity converges by a replacement snapshot and misses no removal |
-| `notify_typed` | Accepted, refused and wrong-type notifications are judged by the service's own log; a refused notification does not stop the job settling |
+| `notify_program` | The notify program is given a title and a sentence; one that fails or hangs does not stop the job settling |
+| `calls_end_by_name` | Each way the call of a program can end is answered by `Recall` and said in the words by its name: untuned, not found, each exit code of the paste, killed, past its deadline, the text not taken whole |
 | `repeated_restart` | Three Open cycles on an idle store, after the Nexus is killed, after the Translator is killed and after the launcher is told to end (TERM), each start replacing the sockets the last pair left: no replay, history intact |
 | `unsubmitted` | The Translator is killed while a recording runs (the launcher stops the Nexus with it): with the pair down a read-only request reaches nothing; once the pair is started again, Open recovers the recording from its kept audio and delivers it once |
 | `failure_limits` | A backend slower than its timeout fails; a redirect is not followed |
@@ -145,7 +152,7 @@ Sockets live in a fresh directory of mode 0700 under `LISTENER_RIG_SOCK_ROOT`, n
 it is removed when `run.sh` exits. Every client call carries its own `XDG_RUNTIME_DIR`,
 `XDG_CONFIG_HOME` and `HOME`. The rig's dummy key is `rig-dummy-key-not-a-credential`; it protects
 nothing and is only the fixture services' expectation. The PipeWire processes strip inherited
-`PULSE_*`, `PIPEWIRE_*`, `XDG_*` and `DBUS_*` variables; the compatibility server listens only on
+`PULSE_*`, `PIPEWIRE_*` and `XDG_*` variables; the compatibility server listens only on
 its private socket. Before Begin, the rig reads the actual Listener configuration and graph and
 refuses Default sources, foreign servers, unexpected nodes or processes it does not own. Loopback
 fixture ports are assigned afresh by the kernel.

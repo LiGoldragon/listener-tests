@@ -1,7 +1,6 @@
 """Isolated rig for the Listener runtime: each scenario starts a private stack and tears it down.
 
-Everything the rig starts, it starts with an explicit environment: a private session bus, the
-notification fixture on that bus, loopback transcription fixtures, a private PipeWire graph with
+Everything the rig starts, it starts with an explicit environment: loopback transcription fixtures, a private PipeWire graph with
 one synthetic monitor source, and the Nexus and the Translator, started together by the pair
 launcher listener-pair (`start_pair`) and ended together: when either ends the launcher stops the
 other, so the rig kills one side, waits for the pair to end and starts the pair again. Every client call carries its own
@@ -11,7 +10,7 @@ addressed.
 The driver (runtime/run.sh) sets, and this module requires:
 
   LISTENER_BIN_DIR    directory holding listener, listener-meta, listener-pair, listener-nexus,
-                      listener-nexus-engine, listener-translator
+                      listener-nexus-engine, listener-translator, listener-compile
   PULSE_BIN_DIR       directory holding paplay, parecord and pactl
   LISTENER_RIG_WORK   directory for run logs and receipts, one subdirectory per scenario
   LISTENER_RIG_SOCK   a fresh, short directory for sockets (a Unix socket path must stay under 108
@@ -47,7 +46,6 @@ SOCK = require("LISTENER_RIG_SOCK")
 SCENARIO = os.environ.get("LISTENER_RIG_SCENARIO", "scratch")
 
 PY = sys.executable
-DBUS_DAEMON = shutil.which("dbus-daemon")
 OPUSINFO = shutil.which("opusinfo")
 
 PLACE = "rig"
@@ -93,8 +91,6 @@ RUNTIME = os.path.join(RT_ROOT, "nexus", PLACE)  # the place runtime the clients
 STATE = os.path.join(RUN, "state")
 AUDIO = os.path.join(STATE, "audio")
 PA = os.path.join(SOCKS, "pa")  # the private PipeWire runtime and Pulse compatibility socket
-DBUS_SOCK = os.path.join(SOCKS, "bus")
-DBUS_ADDR = "unix:path=" + DBUS_SOCK
 DESK = os.path.join(RUN, "desk")
 FX = os.path.join(RUN, "fx")
 KEY_FILE = os.path.join(FX, "expected-key")
@@ -116,9 +112,9 @@ def clean_env():
 
 
 def service_env():
-    """The environment of the services that reach the private bus and the desk."""
+    """The environment of the services that reach the desk."""
     env = clean_env()
-    env["DBUS_SESSION_BUS_ADDRESS"] = DBUS_ADDR
+    env["LISTENER_RIG_FX"] = FX
     env["LISTENER_RIG_DESK"] = DESK
     env["LISTENER_RIG_PYTHON"] = PY
     env["LISTENER_RIG_KEY_FILE"] = KEY_FILE
@@ -128,8 +124,6 @@ def service_env():
 def check_tools():
     """Refuse to start a run whose tools or binaries are missing, naming each one."""
     missing = []
-    if not DBUS_DAEMON:
-        missing.append("dbus-daemon on PATH")
     if not OPUSINFO:
         missing.append("opusinfo (opus-tools) on PATH")
     for name in ("paplay", "parecord", "pactl"):
@@ -139,7 +133,7 @@ def check_tools():
         if not shutil.which(name):
             missing.append("%s on PATH" % name)
     for name in ("listener", "listener-meta", "listener-pair", "listener-nexus", "listener-nexus-engine",
-                 "listener-translator"):
+                 "listener-translator", "listener-compile"):
         if not os.path.exists(os.path.join(BIN, name)):
             missing.append("%s in LISTENER_BIN_DIR" % name)
     if missing:
@@ -159,7 +153,6 @@ class Rig:
         self.pair = None
         self.pair_starts = 0
         self.capacity = 64
-        self.dbus_pid = None
         self.pulse_pid = None
         self.nexus_env = {}
         os.makedirs(RUN, exist_ok=True)
@@ -188,30 +181,15 @@ class Rig:
         with open(KEY_FILE, "w") as f:
             f.write(KEY + "\n")
         self.set_words(words())
+        with open(os.path.join(STATE, "programs.datom"), "w", encoding="utf-8") as f:
+            f.write(programs())
+        subprocess.run([os.path.join(BIN, "listener-compile")], cwd=STATE, env=clean_env(), check=True)
         with open(os.path.join(DESK, "desk-control.json"), "w") as f:
             json.dump({"paste": "ok", "copy": "ok"}, f)
         with open(os.path.join(FX, "notify-mode"), "w") as f:
             f.write("accept\n")
         with open(WS_CONTROL, "w") as f:
             json.dump({"mode": "normal", "transcripts": ["fixture live transcript"], "key": KEY}, f)
-
-    def start_dbus(self):
-        out = subprocess.run(
-            [DBUS_DAEMON, "--session", "--address=" + DBUS_ADDR, "--fork", "--print-pid=1", "--nopidfile"],
-            capture_output=True, text=True, env=clean_env(),
-        )
-        self.dbus_pid = int(out.stdout.strip() or 0) if out.returncode == 0 else None
-        self.receipt(event="dbus-start", pid=self.dbus_pid, address=DBUS_ADDR, rc=out.returncode, err=out.stderr)
-        if out.returncode or not out.stdout.strip():
-            raise RuntimeError("dbus-daemon did not start: " + out.stderr)
-        return self.dbus_pid
-
-    def start_notify(self):
-        log = os.path.join(FX, "notify.jsonl")
-        self.proc("notify", [PY, "-I", os.path.join(HERE, "notify_fixture.py"), log,
-                             os.path.join(FX, "notify-mode")], service_env())
-        self.wait_file_contains(log, "owned", 10)
-        return log
 
     def start_http(self):
         self.proc("http", [PY, "-I", os.path.join(HERE, "http_fixture.py"), str(OPENAI_PORT), FX], service_env())
@@ -278,6 +256,20 @@ class Rig:
         with open(WORDS + ".new", "w", encoding="utf-8") as f:
             f.write(text + "\n")
         os.replace(WORDS + ".new", WORDS)
+
+    def tune(self, **changed):
+        """Set the translator's programs, whole, on its tuning socket; what it answers it holds."""
+        place = os.open(STATE, os.O_DIRECTORY)
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.connect("/proc/self/fd/%d/tuning" % place)
+                s.sendall(programs(**changed).encode())
+                s.shutdown(socket.SHUT_WR)
+                held = s.makefile(encoding="utf-8").read()
+        finally:
+            os.close(place)
+        self.receipt(event="tuned", asked=programs(**changed), held=held)
+        return held
 
     def set_notify(self, mode):
         with open(os.path.join(FX, "notify-mode"), "w") as f:
@@ -366,10 +358,10 @@ class Rig:
         raise RuntimeError("timeout waiting for %s in %s" % (needle, path))
 
     # ---------- processes ----------
-    def proc(self, name, argv, env, log=None):
+    def proc(self, name, argv, env, log=None, cwd=None):
         logfile = open(os.path.join(LOGS, "%s.log" % name), "ab") if log is None else log
         p = subprocess.Popen(argv, env=env, stdout=logfile, stderr=subprocess.STDOUT,
-                             stdin=subprocess.DEVNULL, start_new_session=True)
+                             stdin=subprocess.DEVNULL, start_new_session=True, cwd=cwd)
         self.procs[name] = p
         self.receipt(event="spawn", name=name, pid=p.pid, argv=argv)
         return p
@@ -439,7 +431,11 @@ class Rig:
         executable, startup = self.nexus_executable(verb, capacity, config)
         argv = self.pair_argv(executable, self.translator_executable(translator_delay))
         self.receipt(event="pair-argv", argv=argv, startup=startup)
-        p = self.proc("pair-%d" % self.pair_starts, argv, service_env())
+        # As its unit does: a tuning socket a stopped translator left is removed, and a pair runs in its
+        # state directory.
+        if os.path.exists(os.path.join(STATE, "tuning")):
+            os.unlink(os.path.join(STATE, "tuning"))
+        p = self.proc("pair-%d" % self.pair_starts, argv, service_env(), cwd=STATE)
         self.pair = p
         if not wait:
             return p
@@ -532,6 +528,12 @@ class Rig:
             os.kill(self.pair.pid, sig)
             self.receipt(event="pair-told", signal=int(sig))
             return self.wait_pair_ended()
+
+    @staticmethod
+    def wait_for(holds, timeout=10):
+        end = now() + timeout
+        while not holds() and now() < end:
+            time.sleep(0.05)
 
     def wait_path(self, path, timeout):
         end = now() + timeout
@@ -652,11 +654,6 @@ class Rig:
         if self.pulse_pid:
             subprocess.run([PY, "-I", os.path.join(HERE, "audio_source.py"), "stop", PA], capture_output=True,
                            text=True, env=dict(os.environ, PULSE_BIN_DIR=PULSE_BIN), timeout=60)
-        if self.dbus_pid:
-            try:
-                os.kill(self.dbus_pid, signal.SIGTERM)
-            except ProcessLookupError:
-                pass
         self.receipt(event="teardown")
         shutil.rmtree(SOCKS, ignore_errors=True)
 
@@ -666,13 +663,16 @@ class Rig:
 # The Translator is started with a file of words. The rig's own say, after their prefix, what
 # happened and by its name, so a notification found in the notification fixture's log is matched to
 # the one sentence that made it.
-BACKEND_CAUSES = (
-    "KeyUnsupplied", "AudioUnreadable", "StreamStalled", "DeadlineReached", "AddressRefused", "Network", "Service",
-    "ServiceClosed", "ResponseMalformed", "RuntimeUnbuilt", "NothingHeard", "Unsubmitted", "Unadmitted", "Undecodable",
-    "Unanswered")
-DESKTOP_CAUSES = ("ProgramEnded", "Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
+KEY_CAUSES = ("Untuned", "Unstarted", "Stopped", "NoKey", "FailedTool", "ProcessSignal")
+UNOBSERVED = ("Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
+BACKEND_CAUSES = KEY_CAUSES + (
+    "AudioUnreadable", "StreamStalled", "DeadlineReached", "AddressRefused", "Network", "Service",
+    "ServiceClosed", "ResponseMalformed", "RuntimeUnbuilt", "NothingHeard") + UNOBSERVED
+COPY_CAUSES = ("Untuned", "Unstarted", "Stopped", "TextNotTakenWhole", "FailedTool", "ProcessSignal") + UNOBSERVED
+PASTE_CAUSES = COPY_CAUSES + ("WrongArguments", "NoFocusedWindow", "FocusUnknown", "FocusMoved")
 INTERRUPTION_CAUSES = ("MicrophoneLost", "Unwritable", "Gap")
-DETAILED_CAUSES = ("KeyUnsupplied", "Network", "Service", "ServiceClosed", "RuntimeUnbuilt", "ProgramEnded")
+DETAILED_CAUSES = ("Unstarted", "Stopped", "FailedTool", "ProcessSignal", "Network", "Service", "ServiceClosed",
+                   "RuntimeUnbuilt")
 
 
 def words(prefix="rig:", **sentences):
@@ -684,10 +684,22 @@ def words(prefix="rig:", **sentences):
         said.update({cause: text for cause, text in sentences.items() if cause in said})
         return "{ «%s %s» ⦃ %s ⦄ }" % (prefix, title, " ".join(
             "%s.«%s»" % (cause, text) for cause, text in said.items() if text is not None))
-    return "{ «%s Listener» %s { «%s Exhausted» «%s nothing heard» } { «%s Copied» «%s copied» } %s %s %s }" % (
-        prefix, told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix, prefix, prefix,
-        told("PasteFailed", DESKTOP_CAUSES, "paste"), told("CopyFailed", DESKTOP_CAUSES, "copy"),
+    return "{ %s { «%s Exhausted» «%s nothing heard» } { «%s Copied» «%s copied» } %s %s %s }" % (
+        told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix, prefix, prefix,
+        told("NotPasted", PASTE_CAUSES, "paste"), told("NotCopied", COPY_CAUSES, "copy"),
         told("RecordingInterrupted", INTERRUPTION_CAUSES, "recording"))
+
+
+def programs(**changed):
+    """The programs the translator calls: the rig's own, or for a name given here a path, a list of a path
+    and its words, or None."""
+    def tuned(name):
+        program = changed.get(name.replace("read-key", "key"), os.path.join(HERE, "bin", name))
+        if program is None:
+            return "None"
+        path, *said = [program] if isinstance(program, str) else program
+        return "Some.{ %s [ %s ] }" % (path, " ".join("«%s»" % w if " " in w else w for w in said))
+    return "{ %s }" % " ".join(tuned(name) for name in ("paste", "copy", "notify", "read-key"))
 
 
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
@@ -708,13 +720,12 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
     server = "AudioServerAddress.unix:%s" % os.path.join(PA, "xdg", "pulse", "native")
     return (
         "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
-        "%s %s %s %s %d %d %d "
+        "%s %d %d %d "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
         "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } }"
     ) % (" ".join(backends), " ".join(order_list), delivery, retranscription_delivery, sequence,
          audio_kept, text_kept,
-         source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),
-         os.path.join(HERE, "bin", "read-key"), audio_dir, stall, start_deadline, desktop_deadline, server)
+         source, audio_dir, stall, start_deadline, desktop_deadline, server)
 
 
 def make_wav(name, ids):

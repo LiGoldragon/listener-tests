@@ -1,0 +1,3 @@
+#!/bin/sh
+# The rig's notify program: given a title and a sentence, it writes a line to the run's notify log.
+exec "${LISTENER_RIG_PYTHON:-python3}" -I "$(dirname "$0")/../notify_sink.py" "$LISTENER_RIG_FX" "$@"
