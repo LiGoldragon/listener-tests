@@ -12,7 +12,7 @@ set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)
 PYTHON=${PYTHON:-python3}
 
-: "${LISTENER_BIN_DIR:?set LISTENER_BIN_DIR to the directory holding listener, listener-meta, listener-pair, listener-nexus, listener-nexus-engine, listener-translator and listener-compile}"
+: "${LISTENER_BIN_DIR:?set LISTENER_BIN_DIR to the directory holding listener, listener-nexus, listener-translator and listener-create}"
 : "${PULSE_BIN_DIR:?set PULSE_BIN_DIR to the directory holding paplay, parecord and pactl}"
 export LISTENER_BIN_DIR PULSE_BIN_DIR
 
@@ -21,8 +21,8 @@ if [ -z "${LISTENER_RIG_ROOT:-}" ]; then
 fi
 mkdir -p "$LISTENER_RIG_ROOT"
 
-# A Unix socket path must stay under 108 bytes, so the sockets are not under the work directory;
-# they go under the per-user runtime directory unless LISTENER_RIG_SOCK_ROOT names another short one.
+# A Unix socket path must stay under 108 bytes, so the sound server's socket is not under the work directory;
+# it goes under the per-user runtime directory unless LISTENER_RIG_SOCK_ROOT names another short one.
 SOCK=$(mktemp -d "${LISTENER_RIG_SOCK_ROOT:-${XDG_RUNTIME_DIR:-/tmp}}/lr-XXXXXX")
 chmod 700 "$SOCK"
 trap 'rm -rf "$SOCK"' EXIT INT TERM

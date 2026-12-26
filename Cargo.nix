@@ -108,16 +108,6 @@ rec {
           "zeroize" = [ "dep:zeroize" ];
         };
       };
-      "autocfg" = rec {
-        crateName = "autocfg";
-        version = "1.5.1";
-        edition = "2015";
-        sha256 = "0lqasy5i30flcgih1b50kvsk6z32g09r1q4ql7q81pj6228jy0zj";
-        authors = [
-          "Josh Stone <cuviper@gmail.com>"
-        ];
-
-      };
       "bitflags" = rec {
         crateName = "bitflags";
         version = "2.13.2";
@@ -312,16 +302,6 @@ rec {
           "core" = [ "dep:core" ];
           "rustc-dep-of-std" = [ "core" ];
         };
-      };
-      "cfg_aliases" = rec {
-        crateName = "cfg_aliases";
-        version = "0.2.2";
-        edition = "2018";
-        sha256 = "09rm3dv28gbsal7w6q76lg2nfyn8wp789ska9b8vr1w750xfhygh";
-        authors = [
-          "Zicklag <zicklag@katharostech.com>"
-        ];
-
       };
       "constant_time_eq" = rec {
         crateName = "constant_time_eq";
@@ -939,7 +919,7 @@ rec {
           "rustc-std-workspace-core" = [ "dep:rustc-std-workspace-core" ];
           "use_std" = [ "std" ];
         };
-        resolvedDefaultFeatures = [ "default" "extra_traits" "std" ];
+        resolvedDefaultFeatures = [ "default" "std" ];
       };
       "linux-raw-sys" = rec {
         crateName = "linux-raw-sys";
@@ -955,68 +935,17 @@ rec {
           "default" = [ "std" "general" "errno" ];
           "rustc-dep-of-std" = [ "core" "no_std" ];
         };
-        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "if_ether" "ioctl" "net" "netlink" "no_std" "prctl" "xdp" ];
-      };
-      "listener-emission" = rec {
-        crateName = "listener-emission";
-        version = "3.0.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/listener";
-          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
-          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
-        };
-        libName = "listener_emission";
-        dependencies = [
-          {
-            name = "listener-library";
-            packageId = "listener-library";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "nexus";
-            packageId = "nexus";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "translator-contract";
-            packageId = "translator-contract";
-            rename = "calls";
-          }
-          {
-            name = "translator-contract";
-            packageId = "translator-contract";
-            optional = true;
-            usesDefaultFeatures = false;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero";
-          }
-        ];
-        features = {
-          "datom" = [ "calls/datom" "dep:datom-codec" "dep:protos" "listener-library/datom" ];
-          "emitting" = [ "datom" "dep:base64" "dep:calling" "dep:futures-util" "dep:listener-place" "dep:listener-recording" "listener-place/datom" "dep:ogg" "dep:serde_json" "dep:signal" "dep:tokio" "dep:tokio-tungstenite" "dep:translator-contract" "dep:ureq" ];
-        };
+        resolvedDefaultFeatures = [ "auxvec" "elf" "errno" "general" "ioctl" "no_std" ];
       };
       "listener-library" = rec {
         crateName = "listener-library";
-        version = "0.11.0";
+        version = "0.12.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener-library";
-          rev = "3074c9c540ed63e818a23bc08a489101151b3d6d";
-          sha256 = "0p5f08f0x86gpwna9ayxsq3zvxibsv89b85nd0350m5knh6bvf2i";
+          rev = "cb0c7b0d202872edff93a019d15c3dc743933ff5";
+          sha256 = "1n5zgjp5sinp824c0ncylpa1zn7973srz79sj419nq1n4w9smfl4";
         };
         libName = "listener_library";
         dependencies = [
@@ -1083,13 +1012,13 @@ rec {
       };
       "listener-memory" = rec {
         crateName = "listener-memory";
-        version = "3.0.0";
+        version = "4.0.0";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/listener";
-          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
-          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
+          rev = "f6cbe765962e7d2847cf70e9a439128e9a10d212";
+          sha256 = "1xz959cdxaxipdx8zpnazzn8q1my166dgy6nmqjg9k0facrhnbvf";
         };
         libName = "listener_memory";
         dependencies = [
@@ -1141,59 +1070,9 @@ rec {
         ];
 
       };
-      "listener-place" = rec {
-        crateName = "listener-place";
-        version = "3.0.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/listener";
-          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
-          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
-        };
-        libName = "listener_place";
-        dependencies = [
-          {
-            name = "listener-library";
-            packageId = "listener-library";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "rustix";
-            packageId = "rustix";
-            features = [ "event" "fs" "net" "process" "rand" "time" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "translator";
-            packageId = "translator";
-            usesDefaultFeatures = false;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "listener-library/datom" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
       "listener-tests" = rec {
         crateName = "listener-tests";
-        version = "0.11.0";
+        version = "0.12.0";
         edition = "2024";
         src = lib.cleanSourceWith { filter = sourceFilter;  src = ./.; };
         libName = "listener_tests";
@@ -1202,17 +1081,6 @@ rec {
             name = "datom-codec";
             packageId = "datom-codec";
             optional = true;
-          }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-            usesDefaultFeatures = false;
-            features = [ "std" "async-await-macro" "channel" "io" "sink" ];
-          }
-          {
-            name = "listener-emission";
-            packageId = "listener-emission";
-            usesDefaultFeatures = false;
           }
           {
             name = "listener-library";
@@ -1225,27 +1093,8 @@ rec {
             usesDefaultFeatures = false;
           }
           {
-            name = "listener-wire";
-            packageId = "listener-wire";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "matrix-engine";
-            packageId = "matrix-engine";
-          }
-          {
             name = "meta-signal-listener";
             packageId = "meta-signal-listener";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "nexus";
-            packageId = "nexus";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "nexus-serving";
-            packageId = "nexus-serving";
             usesDefaultFeatures = false;
           }
           {
@@ -1268,77 +1117,11 @@ rec {
             name = "tempfile";
             packageId = "tempfile";
           }
-          {
-            name = "translator";
-            packageId = "translator";
-            rename = "shared-translator";
-            usesDefaultFeatures = false;
-          }
         ];
         features = {
-          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal-listener/datom" "meta-signal-listener/datom" "signal/datom" "nexus/datom" ];
+          "datom" = [ "dep:datom-codec" "listener-library/datom" "signal-listener/datom" "meta-signal-listener/datom" "signal/datom" ];
         };
         resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "listener-wire" = rec {
-        crateName = "listener-wire";
-        version = "3.0.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/listener";
-          rev = "0b11ef7268a760f4d1eed9dbf346d681a41c664b";
-          sha256 = "1prayx49hfy2h1z14ynw6ygbxlmcksk7j2fhwyjy7dfkkh7wg4ph";
-        };
-        libName = "listener_wire";
-        dependencies = [
-          {
-            name = "listener-place";
-            packageId = "listener-place";
-          }
-          {
-            name = "meta-signal-listener";
-            packageId = "meta-signal-listener";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "nexus-exchange";
-            packageId = "nexus-exchange";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "signal-listener";
-            packageId = "signal-listener";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "translator";
-            packageId = "translator";
-            rename = "shared-translator";
-            usesDefaultFeatures = false;
-            features = [ "unix" ];
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "ethos-zero";
-            packageId = "ethos-zero";
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "dep:translator-contract" "signal-listener/datom" "meta-signal-listener/datom" "shared-translator/datom" ];
-        };
       };
       "log" = rec {
         crateName = "log";
@@ -1449,33 +1232,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "alloc" "default" "std" ];
       };
-      "memoffset" = rec {
-        crateName = "memoffset";
-        version = "0.9.1";
-        edition = "2015";
-        sha256 = "12i17wh9a9plx869g7j4whf62xw68k5zd4k0k5nh6ys5mszid028";
-        authors = [
-          "Gilad Naaman <gilad.naaman@gmail.com>"
-        ];
-        buildDependencies = [
-          {
-            name = "autocfg";
-            packageId = "autocfg";
-          }
-        ];
-        features = {
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
       "meta-signal-listener" = rec {
         crateName = "meta-signal-listener";
-        version = "4.0.0";
+        version = "5.0.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/meta-signal-listener";
-          rev = "3c81e763dc1449f730d0d33620b77649ac44ddf6";
-          sha256 = "142rb1f30jlgr6fvckmh0fblvzi3bjg0vcpgdbydlqdj448bqifg";
+          rev = "bc0fb068401af344abd42b90139e7102bdd7cb7a";
+          sha256 = "167yw0nfdljqkzhh44swz2a2vgkwk4rr36d103b0pcbf1cghw1bg";
         };
         libName = "meta_signal_listener";
         dependencies = [
@@ -1662,170 +1427,7 @@ rec {
         features = {
           "datom" = [ "dep:datom-codec" "dep:protos" ];
         };
-        resolvedDefaultFeatures = [ "datom" "default" ];
-      };
-      "nexus-exchange" = rec {
-        crateName = "nexus-exchange";
-        version = "0.15.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/nexus";
-          rev = "ee666a19cf9897391101625e2974cb51cc4938f5";
-          sha256 = "1nihvwna006v0n5camrz6pfw21lqhjmjn53hxg9k9kbsybdr7v89";
-        };
-        libName = "nexus_exchange";
-        dependencies = [
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "translator";
-            packageId = "translator";
-            rename = "shared-translator";
-            usesDefaultFeatures = false;
-            features = [ "unix" ];
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" "shared-translator/datom" ];
-        };
-        resolvedDefaultFeatures = [ "default" ];
-      };
-      "nexus-serving" = rec {
-        crateName = "nexus-serving";
-        version = "0.15.0";
-        edition = "2024";
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/nexus";
-          rev = "ee666a19cf9897391101625e2974cb51cc4938f5";
-          sha256 = "1nihvwna006v0n5camrz6pfw21lqhjmjn53hxg9k9kbsybdr7v89";
-        };
-        libName = "nexus_serving";
-        dependencies = [
-          {
-            name = "futures-channel";
-            packageId = "futures-channel";
-            usesDefaultFeatures = false;
-            features = [ "sink" ];
-          }
-          {
-            name = "futures-util";
-            packageId = "futures-util";
-            usesDefaultFeatures = false;
-            features = [ "std" "async-await-macro" "channel" "io" "sink" ];
-          }
-          {
-            name = "mio";
-            packageId = "mio";
-            features = [ "log" "net" ];
-          }
-          {
-            name = "nexus";
-            packageId = "nexus";
-          }
-          {
-            name = "nexus-exchange";
-            packageId = "nexus-exchange";
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-          {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-            features = [ "rt" "net" "io-util" "time" "sync" "macros" "signal" "tracing" ];
-          }
-          {
-            name = "translator";
-            packageId = "translator";
-            rename = "shared-translator";
-            usesDefaultFeatures = false;
-            features = [ "unix" ];
-          }
-        ];
-        devDependencies = [
-          {
-            name = "tokio";
-            packageId = "tokio";
-            usesDefaultFeatures = false;
-            features = [ "rt-multi-thread" "net" "io-util" "time" "sync" "macros" ];
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "nexus/datom" "nexus-exchange/datom" ];
-        };
-      };
-      "nix" = rec {
-        crateName = "nix";
-        version = "0.30.1";
-        edition = "2021";
-        sha256 = "1dixahq9hk191g0c2ydc0h1ppxj0xw536y6rl63vlnp06lx3ylkl";
-        authors = [
-          "The nix-rust Project Developers"
-        ];
-        dependencies = [
-          {
-            name = "bitflags";
-            packageId = "bitflags";
-          }
-          {
-            name = "cfg-if";
-            packageId = "cfg-if";
-          }
-          {
-            name = "libc";
-            packageId = "libc";
-            features = [ "extra_traits" ];
-          }
-          {
-            name = "memoffset";
-            packageId = "memoffset";
-            optional = true;
-          }
-        ];
-        buildDependencies = [
-          {
-            name = "cfg_aliases";
-            packageId = "cfg_aliases";
-          }
-        ];
-        features = {
-          "aio" = [ "pin-utils" ];
-          "dir" = [ "fs" ];
-          "event" = [ "poll" ];
-          "memoffset" = [ "dep:memoffset" ];
-          "mount" = [ "uio" ];
-          "mqueue" = [ "fs" ];
-          "net" = [ "socket" ];
-          "pin-utils" = [ "dep:pin-utils" ];
-          "ptrace" = [ "process" ];
-          "sched" = [ "process" ];
-          "signal" = [ "process" ];
-          "socket" = [ "memoffset" ];
-          "ucontext" = [ "signal" ];
-          "user" = [ "feature" ];
-          "zerocopy" = [ "fs" "uio" ];
-        };
-        resolvedDefaultFeatures = [ "default" "memoffset" "poll" "socket" ];
+        resolvedDefaultFeatures = [ "datom" ];
       };
       "once_cell" = rec {
         crateName = "once_cell";
@@ -2325,7 +1927,7 @@ rec {
           "thread" = [ "linux-raw-sys/prctl" ];
           "use-libc" = [ "libc_errno" "libc" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "default" "event" "fs" "net" "process" "rand" "std" "time" ];
+        resolvedDefaultFeatures = [ "alloc" "default" "fs" "std" ];
       };
       "rustversion" = rec {
         crateName = "rustversion";
@@ -2424,13 +2026,13 @@ rec {
       };
       "signal-listener" = rec {
         crateName = "signal-listener";
-        version = "4.0.0";
+        version = "5.0.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/signal-listener";
-          rev = "c19aa47653a1414b301aec4e17be68a1a946ac48";
-          sha256 = "0rdimbwhqrd1ffsmvr8lirw1kxfkrczs93h47mgl79fsf5yc393z";
+          rev = "2ca9d500fde1599a3c86cd9bcd3e8020587960be";
+          sha256 = "1his3rk2qrhf69s7kp8s9d54qqvswmdlm7jj0q6f49ngs9fq2xrg";
         };
         libName = "signal_listener";
         dependencies = [
@@ -2934,63 +2536,15 @@ rec {
         };
         resolvedDefaultFeatures = [ "once_cell" "std" ];
       };
-      "translator" = rec {
-        crateName = "translator";
-        version = "0.16.0";
-        edition = "2021";
-        crateBin = [];
-        workspace_member = null;
-        src = pkgs.fetchgit {
-          url = "https://github.com/LiGoldragon/translator";
-          rev = "a14353a7a592263e852d9ad4f0af588da82e9b62";
-          sha256 = "0b1x74859y4w682pxgyjlxc6wijv43x8nzaya91f08xb6a3vc902";
-        };
-        dependencies = [
-          {
-            name = "libc";
-            packageId = "libc";
-            optional = true;
-          }
-          {
-            name = "nix";
-            packageId = "nix";
-            optional = true;
-            features = [ "poll" "socket" ];
-          }
-          {
-            name = "rkyv";
-            packageId = "rkyv";
-            usesDefaultFeatures = false;
-            features = [ "std" "bytecheck" "little_endian" "pointer_width_32" "unaligned" ];
-          }
-          {
-            name = "rustix";
-            packageId = "rustix";
-            target = { target, features }: (target."unix" or false);
-            features = [ "process" "fs" ];
-          }
-          {
-            name = "signal";
-            packageId = "signal";
-            usesDefaultFeatures = false;
-          }
-        ];
-        features = {
-          "datom" = [ "dep:datom-codec" "dep:protos" "signal/datom" ];
-          "text" = [ "datom" ];
-          "unix" = [ "dep:libc" "dep:nix" ];
-        };
-        resolvedDefaultFeatures = [ "unix" ];
-      };
       "translator-contract" = rec {
         crateName = "translator-contract";
-        version = "0.1.0";
+        version = "0.1.1";
         edition = "2024";
         workspace_member = null;
         src = pkgs.fetchgit {
           url = "https://github.com/LiGoldragon/translator";
-          rev = "9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163";
-          sha256 = "01fl1a8dvlili7bfww6zxmyqjqdh7jpbs5b5mwxcmsafjxan581z";
+          rev = "1bfe083475c6c92c4f0f14b48609e10f3b582722";
+          sha256 = "06srk52lnjy4jvwm0b55cxdqnm5h9q2ldcs3z41dwpk19y8qizy2";
         };
         libName = "translator_contract";
         dependencies = [

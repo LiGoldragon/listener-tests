@@ -1,5 +1,16 @@
 # Upgrades
 
+## 0.12.0 — Listener 4.0.0: two programs in one place; the tests of the memory written anew
+
+- Runtime rig: the Nexus and the Translator are started one by one in the scenario's `state` directory, and a
+  scenario ends one of them alone. `translator_gone` and `nexus_gone` are new. `recovery_waits_for_translator`,
+  `recovery_stopped_while_waiting`, `recovery_claims_wait_for_bind` and `unsubmitted` are gone with the pair
+  launcher and the wait they tested. `slow_retranscription` takes 10 s and no longer 80.
+- The Rust tests compile again. `tests/memory.rs` and `tests/contracts.rs` stand in for `tests/scenarios.rs`,
+  each behaviour once; `tests/greetings.rs` is gone with the greeting, and the store of Listener 1.6.0 with its
+  format. `tests/kernel_refusals.rs` keeps the refused write alone, and the check `publication-crash`, which
+  needed strace, is gone: the Listener's own tests kill a creation before its publication.
+
 ## 0.11.0 — Listener 3.0.0: the programs are the Translator's
 
 - Runtime rig: the four programs are written in `programs.datom`, compiled by `listener-compile`, and changed

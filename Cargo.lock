@@ -9,12 +9,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
-name = "autocfg"
-version = "1.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
-
-[[package]]
 name = "bitflags"
 version = "2.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -83,12 +77,6 @@ name = "cfg-if"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4e7648175b45a9a48536d676f68d918270699102aa8dab5496df06904c914600"
-
-[[package]]
-name = "cfg_aliases"
-version = "0.2.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f079e83a288787bcd14a6aea84cee5c87a67c5a3e660c30f557a3d24761b3527"
 
 [[package]]
 name = "constant_time_eq"
@@ -290,21 +278,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32a66949e030da00e8c7d4434b251670a91556f4144941d37452769c25d58a53"
 
 [[package]]
-name = "listener-emission"
-version = "3.0.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=0b11ef7268a760f4d1eed9dbf346d681a41c664b#0b11ef7268a760f4d1eed9dbf346d681a41c664b"
-dependencies = [
- "ethos-zero",
- "listener-library",
- "nexus",
- "rkyv",
- "translator-contract",
-]
-
-[[package]]
 name = "listener-library"
-version = "0.11.0"
-source = "git+https://github.com/LiGoldragon/listener-library?rev=3074c9c540ed63e818a23bc08a489101151b3d6d#3074c9c540ed63e818a23bc08a489101151b3d6d"
+version = "0.12.1"
+source = "git+https://github.com/LiGoldragon/listener-library?rev=cb0c7b0d202872edff93a019d15c3dc743933ff5#cb0c7b0d202872edff93a019d15c3dc743933ff5"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -320,8 +296,8 @@ dependencies = [
 
 [[package]]
 name = "listener-memory"
-version = "3.0.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=0b11ef7268a760f4d1eed9dbf346d681a41c664b#0b11ef7268a760f4d1eed9dbf346d681a41c664b"
+version = "4.0.0"
+source = "git+https://github.com/LiGoldragon/listener?rev=f6cbe765962e7d2847cf70e9a439128e9a10d212#f6cbe765962e7d2847cf70e9a439128e9a10d212"
 dependencies = [
  "ethos-zero",
  "listener-library",
@@ -332,55 +308,20 @@ dependencies = [
  "signal",
  "signal-listener",
  "tempfile",
-]
-
-[[package]]
-name = "listener-place"
-version = "3.0.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=0b11ef7268a760f4d1eed9dbf346d681a41c664b#0b11ef7268a760f4d1eed9dbf346d681a41c664b"
-dependencies = [
- "ethos-zero",
- "listener-library",
- "rkyv",
- "rustix",
- "signal",
- "translator",
 ]
 
 [[package]]
 name = "listener-tests"
-version = "0.11.0"
+version = "0.12.0"
 dependencies = [
  "datom-codec",
- "futures-util",
- "listener-emission",
  "listener-library",
  "listener-memory",
- "listener-wire",
- "matrix-engine",
  "meta-signal-listener",
- "nexus",
- "nexus-serving",
  "rkyv",
  "signal",
  "signal-listener",
  "tempfile",
- "translator",
-]
-
-[[package]]
-name = "listener-wire"
-version = "3.0.0"
-source = "git+https://github.com/LiGoldragon/listener?rev=0b11ef7268a760f4d1eed9dbf346d681a41c664b#0b11ef7268a760f4d1eed9dbf346d681a41c664b"
-dependencies = [
- "ethos-zero",
- "listener-place",
- "meta-signal-listener",
- "nexus-exchange",
- "rkyv",
- "signal",
- "signal-listener",
- "translator",
 ]
 
 [[package]]
@@ -418,18 +359,9 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
-name = "memoffset"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
-dependencies = [
- "autocfg",
-]
-
-[[package]]
 name = "meta-signal-listener"
-version = "4.0.0"
-source = "git+https://github.com/LiGoldragon/meta-signal-listener?rev=3c81e763dc1449f730d0d33620b77649ac44ddf6#3c81e763dc1449f730d0d33620b77649ac44ddf6"
+version = "5.0.1"
+source = "git+https://github.com/LiGoldragon/meta-signal-listener?rev=bc0fb068401af344abd42b90139e7102bdd7cb7a#bc0fb068401af344abd42b90139e7102bdd7cb7a"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -483,45 +415,6 @@ dependencies = [
  "signal",
  "thiserror",
  "tokio",
-]
-
-[[package]]
-name = "nexus-exchange"
-version = "0.15.0"
-source = "git+https://github.com/LiGoldragon/nexus?rev=ee666a19cf9897391101625e2974cb51cc4938f5#ee666a19cf9897391101625e2974cb51cc4938f5"
-dependencies = [
- "rkyv",
- "signal",
- "translator",
-]
-
-[[package]]
-name = "nexus-serving"
-version = "0.15.0"
-source = "git+https://github.com/LiGoldragon/nexus?rev=ee666a19cf9897391101625e2974cb51cc4938f5#ee666a19cf9897391101625e2974cb51cc4938f5"
-dependencies = [
- "futures-channel",
- "futures-util",
- "mio",
- "nexus",
- "nexus-exchange",
- "rkyv",
- "signal",
- "tokio",
- "translator",
-]
-
-[[package]]
-name = "nix"
-version = "0.30.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "74523f3a35e05aba87a1d978330aef40f67b0304ac79c1c00b294c9830543db6"
-dependencies = [
- "bitflags",
- "cfg-if",
- "cfg_aliases",
- "libc",
- "memoffset",
 ]
 
 [[package]]
@@ -704,8 +597,8 @@ dependencies = [
 
 [[package]]
 name = "signal-listener"
-version = "4.0.0"
-source = "git+https://github.com/LiGoldragon/signal-listener?rev=c19aa47653a1414b301aec4e17be68a1a946ac48#c19aa47653a1414b301aec4e17be68a1a946ac48"
+version = "5.0.1"
+source = "git+https://github.com/LiGoldragon/signal-listener?rev=2ca9d500fde1599a3c86cd9bcd3e8020587960be#2ca9d500fde1599a3c86cd9bcd3e8020587960be"
 dependencies = [
  "datom-codec",
  "ethos-zero",
@@ -854,21 +747,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "translator"
-version = "0.16.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=a14353a7a592263e852d9ad4f0af588da82e9b62#a14353a7a592263e852d9ad4f0af588da82e9b62"
-dependencies = [
- "libc",
- "nix",
- "rkyv",
- "rustix",
- "signal",
-]
-
-[[package]]
 name = "translator-contract"
-version = "0.1.0"
-source = "git+https://github.com/LiGoldragon/translator?rev=9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163#9bfaef9aa0220d5b70388ea8e6eb90ef82b6a163"
+version = "0.1.1"
+source = "git+https://github.com/LiGoldragon/translator?rev=1bfe083475c6c92c4f0f14b48609e10f3b582722#1bfe083475c6c92c4f0f14b48609e10f3b582722"
 dependencies = [
  "datom-codec",
  "nexus",

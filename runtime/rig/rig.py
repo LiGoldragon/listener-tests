@@ -1,26 +1,22 @@
 """Isolated rig for the Listener runtime: each scenario starts a private stack and tears it down.
 
-Everything the rig starts, it starts with an explicit environment: loopback transcription fixtures, a private PipeWire graph with
-one synthetic monitor source, and the Nexus and the Translator, started together by the pair
-launcher listener-pair (`start_pair`) and ended together: when either ends the launcher stops the
-other, so the rig kills one side, waits for the pair to end and starts the pair again. Every client call carries its own
-XDG_RUNTIME_DIR, XDG_CONFIG_HOME and HOME, so no live Listener socket and no host audio graph is
-addressed.
+Everything the rig starts, it starts with an explicit environment: loopback transcription fixtures, a
+private PipeWire graph with one synthetic monitor source, and the Listener's two programs, the Nexus and
+the Translator, each started and ended by itself in one place: the scenario's `state` directory, where
+their files and their sockets are.
 
 The driver (runtime/run.sh) sets, and this module requires:
 
-  LISTENER_BIN_DIR    directory holding listener, listener-meta, listener-pair, listener-nexus,
-                      listener-nexus-engine, listener-translator, listener-compile
+  LISTENER_BIN_DIR    directory holding listener, listener-nexus, listener-translator and listener-create
   PULSE_BIN_DIR       directory holding paplay, parecord and pactl
   LISTENER_RIG_WORK   directory for run logs and receipts, one subdirectory per scenario
-  LISTENER_RIG_SOCK   a fresh, short directory for sockets (a Unix socket path must stay under 108
-                      bytes), one subdirectory per scenario
+  LISTENER_RIG_SOCK   a fresh, short directory for the sound server's socket (a Unix socket path must
+                      stay under 108 bytes), one subdirectory per scenario
   LISTENER_RIG_SCENARIO  the scenario name (set by scenarios.py for each scenario process)
 """
 import errno
 import json
 import os
-import shlex
 import shutil
 import signal
 import socket
@@ -48,29 +44,12 @@ SCENARIO = os.environ.get("LISTENER_RIG_SCENARIO", "scratch")
 PY = sys.executable
 OPUSINFO = shutil.which("opusinfo")
 
-PLACE = "rig"
-
-# The pair launcher's five integers: the rig's own test data, the values the Nexus's own pairing
-# tests use. They are named here and nowhere else.
-FRAME_DEADLINE_MILLISECONDS = 70000
-FRAME_CAPACITY_BYTES = 8388608
-RETRY_DELAY_MILLISECONDS = 25
-TEXT_NODE_LIMIT = 1048576
-TEXT_DEPTH_LIMIT = 64
-# The five integers in the order the launcher reads them.
-LAUNCH_INTEGERS = (FRAME_DEADLINE_MILLISECONDS, FRAME_CAPACITY_BYTES, RETRY_DELAY_MILLISECONDS,
-                   TEXT_NODE_LIMIT, TEXT_DEPTH_LIMIT)
-# How long a started pair may take to bind its four sockets, in seconds. The Nexus creates or opens
-# its store (fsync) first, so a loaded disk stretches it; every start's duration is in the receipts.
-PAIR_START_SECONDS = 90
-# The four sockets of a running pair: the Nexus's two, then the Translator's two lanes.
-SOCKET_NAMES = ("listener.sock", "listener-meta.sock",
-                "listener-translator.sock", "listener-meta-translator.sock")
-# How long the delayed translator executable sleeps before it execs the real Translator, in seconds:
-# the scenario that proves a recovered Nexus holds its emissions until the Translator has bound.
-TRANSLATOR_DELAY_SECONDS = 2
-# The configuration file the clients read, `$XDG_CONFIG_HOME/nexus/<nexus-name>.datom`.
-CLIENT_CONFIGURATION = "listener.datom"
+# The sockets of the place: the Nexus's two, then the Translator's three.
+NEXUS_SOCKETS = ("nexus", "nexus-meta")
+TRANSLATOR_SOCKETS = ("translator", "translator-meta", "tuning")
+# How long a started program may take to bind its sockets, in seconds. The Nexus opens its store
+# (fsync) first, so a loaded disk stretches it.
+START_SECONDS = 90
 # The kernel assigns each scenario process fresh loopback endpoints. A stale fixture
 # therefore cannot pass another scenario's readiness probe.
 def _loopback_port():
@@ -85,16 +64,14 @@ REALTIME_PORT = _loopback_port()
 KEY = "rig-dummy-key-not-a-credential"
 
 RUN = os.path.join(WORK, SCENARIO)  # this scenario's files: state, audio, logs, receipts
-SOCKS = os.path.join(SOCK, SCENARIO)  # this scenario's sockets
-RT_ROOT = os.path.join(SOCKS, "xdg")  # the clients' XDG_RUNTIME_DIR
-RUNTIME = os.path.join(RT_ROOT, "nexus", PLACE)  # the place runtime the clients route to
+SOCKS = os.path.join(SOCK, SCENARIO)  # this scenario's private sound server
+# The place: both programs run in it, and find their files and their sockets by name.
 STATE = os.path.join(RUN, "state")
 AUDIO = os.path.join(STATE, "audio")
 PA = os.path.join(SOCKS, "pa")  # the private PipeWire runtime and Pulse compatibility socket
 DESK = os.path.join(RUN, "desk")
 FX = os.path.join(RUN, "fx")
 KEY_FILE = os.path.join(FX, "expected-key")
-WORDS = os.path.join(RUN, "words.datom")  # the words the Translator is started with
 LOGS = os.path.join(RUN, "logs")
 RECEIPTS = os.path.join(RUN, "receipts.jsonl")  # this scenario's own receipts
 WS_CONTROL = os.path.join(FX, "ws-control.json")
@@ -106,8 +83,6 @@ def clean_env():
         "PATH": os.environ["PATH"],
         "HOME": os.path.join(RUN, "home"),
         "LANG": "C.UTF-8",
-        "XDG_CONFIG_HOME": os.path.join(RUN, "config"),
-        "XDG_RUNTIME_DIR": RT_ROOT,
     }
 
 
@@ -132,13 +107,12 @@ def check_tools():
     for name in ("pipewire", "pipewire-pulse", "pw-cli", "pw-dump", "wireplumber"):
         if not shutil.which(name):
             missing.append("%s on PATH" % name)
-    for name in ("listener", "listener-meta", "listener-pair", "listener-nexus", "listener-nexus-engine",
-                 "listener-translator", "listener-compile"):
+    for name in ("listener", "listener-nexus", "listener-translator", "listener-create"):
         if not os.path.exists(os.path.join(BIN, name)):
             missing.append("%s in LISTENER_BIN_DIR" % name)
     if missing:
         raise SystemExit("missing: " + "; ".join(missing))
-    if len(os.path.join(SOCKS, "xdg", "nexus", PLACE, "listener-meta-translator.sock").encode()) > 107:
+    if len(os.path.join(PA, "xdg", "pulse", "native").encode()) > 107:
         raise SystemExit("LISTENER_RIG_SOCK is too long for Unix socket paths: " + SOCK)
 
 
@@ -150,9 +124,8 @@ class Rig:
     def __init__(self, label):
         self.label = label
         self.procs = {}
-        self.pair = None
-        self.pair_starts = 0
-        self.capacity = 64
+        self.nexus = None
+        self.translator = None
         self.pulse_pid = None
         self.nexus_env = {}
         os.makedirs(RUN, exist_ok=True)
@@ -171,25 +144,24 @@ class Rig:
         # A fresh run: nothing from an earlier run of this scenario survives.
         shutil.rmtree(RUN, ignore_errors=True)
         shutil.rmtree(SOCKS, ignore_errors=True)
-        for d in (RUN, LOGS, DESK, FX, STATE, AUDIO, os.path.join(RUN, "home"),
-                  os.path.join(RUN, "config", "nexus")):
+        for d in (RUN, LOGS, DESK, FX, STATE, AUDIO, SOCKS, os.path.join(RUN, "home")):
             os.makedirs(d, exist_ok=True)
-        os.makedirs(RT_ROOT, mode=0o700, exist_ok=True)
-        os.chmod(RT_ROOT, 0o700)
-        with open(os.path.join(RUN, "config", "nexus", CLIENT_CONFIGURATION), "w") as f:
-            f.write("{ %s }\n" % PLACE)
+        os.chmod(STATE, 0o700)
         with open(KEY_FILE, "w") as f:
             f.write(KEY + "\n")
         self.set_words(words())
-        with open(os.path.join(STATE, "programs.datom"), "w", encoding="utf-8") as f:
-            f.write(programs())
-        subprocess.run([os.path.join(BIN, "listener-compile")], cwd=STATE, env=clean_env(), check=True)
         with open(os.path.join(DESK, "desk-control.json"), "w") as f:
             json.dump({"paste": "ok", "copy": "ok"}, f)
         with open(os.path.join(FX, "notify-mode"), "w") as f:
             f.write("accept\n")
         with open(WS_CONTROL, "w") as f:
             json.dump({"mode": "normal", "transcripts": ["fixture live transcript"], "key": KEY}, f)
+
+    def create(self, configuration):
+        """The store, before the first start."""
+        with open(os.path.join(STATE, "configuration.datom"), "w", encoding="utf-8") as f:
+            f.write(configuration)
+        subprocess.run([os.path.join(BIN, "listener-create")], cwd=STATE, env=clean_env(), check=True)
 
     def start_http(self):
         self.proc("http", [PY, "-I", os.path.join(HERE, "http_fixture.py"), str(OPENAI_PORT), FX], service_env())
@@ -253,21 +225,14 @@ class Rig:
 
     def set_words(self, text):
         """Replace the words file, which the Translator reads at its start and for every notice."""
-        with open(WORDS + ".new", "w", encoding="utf-8") as f:
+        path = os.path.join(STATE, "words.datom")
+        with open(path + ".new", "w", encoding="utf-8") as f:
             f.write(text + "\n")
-        os.replace(WORDS + ".new", WORDS)
+        os.replace(path + ".new", path)
 
     def tune(self, **changed):
         """Set the translator's programs, whole, on its tuning socket; what it answers it holds."""
-        place = os.open(STATE, os.O_DIRECTORY)
-        try:
-            with socket.socket(socket.AF_UNIX) as s:
-                s.connect("/proc/self/fd/%d/tuning" % place)
-                s.sendall(programs(**changed).encode())
-                s.shutdown(socket.SHUT_WR)
-                held = s.makefile(encoding="utf-8").read()
-        finally:
-            os.close(place)
+        _, held, _ = self.call("tuning", programs(**changed))
         self.receipt(event="tuned", asked=programs(**changed), held=held)
         return held
 
@@ -366,168 +331,46 @@ class Rig:
         self.receipt(event="spawn", name=name, pid=p.pid, argv=argv)
         return p
 
-    # The pair: one launcher, the Nexus and the Translator its children.
-    def nexus_executable(self, verb, capacity, config):
-        """Write the Nexus executable the launcher is given: a one-line wrapper, since the launcher
-        passes it no argument and the Startup is its argument. Its environment is the Nexus's own
-        (the clean environment and the interposer variables of nexus_env), so the Translator and
-        the launcher never receive them."""
-        if verb == "Create":
-            startup = "Create.{ %d %s }" % (capacity, config)
-        else:
-            startup = "Open.%d" % capacity
-        directory = os.path.join(RUN, "pair")
-        os.makedirs(directory, exist_ok=True)
-        path = os.path.join(directory, "nexus-%d.sh" % self.pair_starts)
-        environment = dict(clean_env())
-        environment.update(self.nexus_env)
-        assignments = " ".join(shlex.quote("%s=%s" % item) for item in sorted(environment.items()))
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\nexec %s -i %s %s %s\n" % (
-                shlex.quote(shutil.which("env")), assignments,
-                shlex.quote(os.path.join(BIN, "listener-nexus")), shlex.quote(startup)))
-        os.chmod(path, 0o755)
-        return path, startup
-
-    def translator_executable(self, delay_seconds):
-        """Write the Translator executable the launcher is given: a wrapper too, since the launcher
-        passes it no argument and the file of its words is its argument. With a delay it sleeps first:
-        the Translator binds its sockets that much later than the Nexus, and the process is named
-        listener-transl* only after the exec."""
-        path = os.path.join(RUN, "pair", "translator-%d.sh" % self.pair_starts)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write("#!/bin/sh\nsleep %s\nexec %s %s\n" % (
-                delay_seconds or 0, shlex.quote(os.path.join(BIN, "listener-translator")), shlex.quote(WORDS)))
-        os.chmod(path, 0o755)
-        return path
-
-    def pair_argv(self, nexus_executable, translator_executable):
-        place = "{ %s %s %s }" % (PLACE, RUNTIME, STATE)
-        return [os.path.join(BIN, "listener-pair"), place, nexus_executable,
-                translator_executable] + [str(n) for n in LAUNCH_INTEGERS]
-
-    @staticmethod
-    def socket_identities():
-        """Each socket file now in the runtime directory, by name: its device, inode and change time."""
-        found = {}
-        for name in SOCKET_NAMES:
-            try:
-                st = os.lstat(os.path.join(RUNTIME, name))
-            except FileNotFoundError:
-                continue
-            found[name] = (st.st_dev, st.st_ino, st.st_ctime_ns)
-        return found
-
-    def start_pair(self, verb, capacity=64, config=None, translator_delay=None, wait=True):
-        """Start the Nexus (Create or Open) and the Translator together, and wait for the four sockets.
-        A socket a stopped pair left behind is not one of them: each must be bound anew by this start.
-        With translator_delay (seconds) the Translator is started late, through a sleeping wrapper; the
-        wait for the four sockets is the same, and the Translator is looked up only once they are bound.
-        With wait=False the launcher is started and returned at once, its sockets not waited for: the
-        caller watches the pair come up, or stops it first (`socket_identities` shows what is bound)."""
-        left = self.socket_identities()
-        self.pair_starts += 1
-        self.capacity = capacity
-        executable, startup = self.nexus_executable(verb, capacity, config)
-        argv = self.pair_argv(executable, self.translator_executable(translator_delay))
-        self.receipt(event="pair-argv", argv=argv, startup=startup)
-        # As its unit does: a tuning socket a stopped translator left is removed, and a pair runs in its
-        # state directory.
-        if os.path.exists(os.path.join(STATE, "tuning")):
-            os.unlink(os.path.join(STATE, "tuning"))
-        p = self.proc("pair-%d" % self.pair_starts, argv, service_env(), cwd=STATE)
-        self.pair = p
-        if not wait:
-            return p
-        end = now() + PAIR_START_SECONDS
+    def start_program(self, side, sockets, env):
+        """Start one program in the place, as its unit does: the sockets it left are removed before."""
+        for name in sockets:
+            if os.path.lexists(os.path.join(STATE, name)):
+                os.unlink(os.path.join(STATE, name))
+        p = self.proc(side, [os.path.join(BIN, "listener-" + side)], env, cwd=STATE)
+        end = now() + START_SECONDS
         while True:
-            bound = self.socket_identities()
-            missing = [n for n in SOCKET_NAMES if n not in bound or bound[n] == left.get(n)]
+            missing = [n for n in sockets if not os.path.exists(os.path.join(STATE, n))]
             if not missing:
-                break
-            if p.poll() is not None:
-                raise RuntimeError("the pair ended (%s) before its sockets %s appeared; log: %s"
-                                   % (p.returncode, missing, self.log_tail("pair-%d" % self.pair_starts)))
-            if now() > end:
-                raise RuntimeError("timeout waiting %ds for sockets %s; log: %s"
-                                   % (PAIR_START_SECONDS, missing, self.log_tail("pair-%d" % self.pair_starts)))
+                return p
+            if p.poll() is not None or now() > end:
+                raise RuntimeError("the %s did not bind %s; exit %s; log: %s"
+                                   % (side, missing, p.returncode, self.log_tail(side)))
             time.sleep(0.05)
-        self.receipt(event="pair-up", pid=p.pid, verb=verb, capacity=capacity,
-                     nexus=self.nexus_pid(), translator=self.translator_pid())
-        return p
+
+    def start_translator(self):
+        self.translator = self.start_program("translator", TRANSLATOR_SOCKETS, service_env())
+
+    def start_nexus(self):
+        self.nexus = self.start_program("nexus", NEXUS_SOCKETS, dict(clean_env(), **self.nexus_env))
+
+    def end(self, side, sig):
+        """End one of the two programs the rig started, by its own process alone."""
+        p = getattr(self, side)
+        p.send_signal(sig)
+        rc = p.wait(timeout=30)
+        self.receipt(event="ended", side=side, pid=p.pid, signal=int(sig), rc=rc)
+
+    def kill_nexus(self, sig=signal.SIGKILL):
+        self.end("nexus", sig)
+
+    def kill_translator(self, sig=signal.SIGKILL):
+        self.end("translator", sig)
 
     def log_tail(self, name, size=800):
         try:
             return open(os.path.join(LOGS, name + ".log"), "rb").read()[-size:].decode("utf-8", "replace")
         except OSError:
             return ""
-
-    def pair_children(self):
-        """The launcher's children, by pid: {pid: comm}. A process name the kernel truncates to 15 bytes."""
-        found = {}
-        if self.pair is None:
-            return found
-        for entry in os.listdir("/proc"):
-            if not entry.isdigit():
-                continue
-            try:
-                stat = open("/proc/%s/stat" % entry).read()
-                comm = stat[stat.index("(") + 1:stat.rindex(")")]
-                parent = int(stat[stat.rindex(")") + 2:].split()[1])
-            except (OSError, ValueError):
-                continue
-            if parent == self.pair.pid:
-                found[int(entry)] = comm
-        return found
-
-    def child_pid(self, prefix):
-        """The pid of the one pair child whose process name starts with prefix."""
-        matching = [pid for pid, comm in self.pair_children().items() if comm.startswith(prefix)]
-        if len(matching) != 1:
-            raise RuntimeError("expected one pair child named %s*, found %r" % (prefix, self.pair_children()))
-        return matching[0]
-
-    def nexus_pid(self):
-        # The wrapper execs listener-nexus, which execs listener-nexus-engine: one process, whose name
-        # the kernel truncates to "listener-nexus-". Only that process is ever signalled as the Nexus.
-        return self.child_pid("listener-nexus")
-
-    def translator_pid(self):
-        return self.child_pid("listener-transl")
-
-    def wait_pair_ended(self, timeout=30):
-        """Wait for the launcher to end after one of its children did; the launcher stops the other
-        child before it ends, so no child outlives it. Returns its exit status."""
-        p = self.pair
-        try:
-            rc = p.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            self.receipt(event="pair-did-not-end", children=self.pair_children())
-            raise RuntimeError("the pair did not end within %ds of one side's death; children %r; log: %s"
-                               % (timeout, self.pair_children(), self.log_tail("pair-%d" % self.pair_starts)))
-        # The sockets the pair leaves are kept: the next start must replace them itself.
-        self.receipt(event="pair-ended", rc=rc, log=self.log_tail("pair-%d" % self.pair_starts, 300))
-        return rc
-
-    def kill_side(self, side, pid, sig):
-        os.kill(pid, sig)
-        self.receipt(event="%s-killed" % side, pid=pid, signal=int(sig))
-        return self.wait_pair_ended()
-
-    def kill_nexus(self, sig=signal.SIGKILL):
-        """Kill the Nexus, then wait for the launcher to stop the Translator and end."""
-        return self.kill_side("nexus", self.nexus_pid(), sig)
-
-    def kill_translator(self, sig=signal.SIGKILL):
-        """Kill the Translator, then wait for the launcher to stop the Nexus and end."""
-        return self.kill_side("translator", self.translator_pid(), sig)
-
-    def stop_pair(self, sig=signal.SIGTERM):
-        """Tell the launcher to end, which stops both children."""
-        if self.pair is not None and self.pair.poll() is None:
-            os.kill(self.pair.pid, sig)
-            self.receipt(event="pair-told", signal=int(sig))
-            return self.wait_pair_ended()
 
     @staticmethod
     def wait_for(holds, timeout=10):
@@ -544,12 +387,13 @@ class Rig:
         raise RuntimeError("timeout waiting for " + path)
 
     # ---------- clients ----------
-    def call(self, binary, datom, timeout=60, label=None):
-        argv = [os.path.join(BIN, binary), datom]
+    def call(self, lane, datom, timeout=60, label=None):
+        """Say one datom on a socket of the Translator, from the place."""
+        argv = [os.path.join(BIN, "listener"), lane, datom]
         t0 = now()
-        p = subprocess.run(argv, env=clean_env(), capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(argv, cwd=STATE, env=clean_env(), capture_output=True, text=True, timeout=timeout)
         dt = round(now() - t0, 3)
-        self.receipt(event="client", binary=binary, argv=argv, rc=p.returncode, out=p.stdout.strip(),
+        self.receipt(event="client", argv=argv, rc=p.returncode, out=p.stdout.strip(),
                      err=p.stderr.strip()[-600:], seconds=dt, label=label)
         return p.returncode, p.stdout.strip(), p.stderr.strip()
 
@@ -561,7 +405,7 @@ class Rig:
         sources_result = audio_source.run_client(PA, "pactl", "list", "short", "sources",
                                                   capture_output=True, text=True, timeout=10)
         sources = [line for line in sources_result.stdout.splitlines() if line.strip()]
-        rc, configuration, error = self.call("listener-meta", "Configuration", timeout=10,
+        rc, configuration, error = self.meta("Configuration", timeout=10,
                                               label="private-recording-preflight")
         unsafe = []
         if rc != 0:
@@ -596,16 +440,16 @@ class Rig:
     def listener(self, datom, **kw):
         if datom == "Begin" or datom.startswith("BeginCustom"):
             self.assert_private_recording()
-        return self.call("listener", datom, **kw)
+        return self.call("translator", datom, **kw)
 
     def meta(self, datom, **kw):
-        return self.call("listener-meta", datom, **kw)
+        return self.call("translator-meta", datom, **kw)
 
-    def stream(self, datom, outfile):
-        """Long-lived ordinary stream (Subscribe, Levels); frames append to outfile."""
+    def stream(self, datom, outfile, lane="translator"):
+        """A call left to run (Subscribe, Levels, Retranscribe); its answers append to outfile."""
         f = open(outfile, "ab")
-        p = subprocess.Popen([os.path.join(BIN, "listener"), datom], env=clean_env(), stdout=f,
-                             stderr=subprocess.STDOUT, stdin=subprocess.PIPE)
+        p = subprocess.Popen([os.path.join(BIN, "listener"), lane, datom], cwd=STATE, env=clean_env(),
+                             stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
         self.procs["%s-%s" % (datom.lower(), os.path.basename(outfile))] = p
         self.receipt(event="stream-open", datom=datom, pid=p.pid, out=outfile)
         return p
@@ -635,15 +479,6 @@ class Rig:
     def teardown(self):
         self.release_all_gates()
         self.kill_grandchildren()
-        try:
-            self.stop_pair()
-        except Exception as error:
-            self.receipt(event="pair-stop-failed", error=str(error))
-            for pid in self.pair_children():
-                try:
-                    os.kill(pid, signal.SIGKILL)
-                except ProcessLookupError:
-                    pass
         for name, p in list(self.procs.items()):
             if p.poll() is None:
                 try:
@@ -660,7 +495,7 @@ class Rig:
 
 # ---------- the rig's own words ----------
 #
-# The Translator is started with a file of words. The rig's own say, after their prefix, what
+# The Translator reads a file of words in the place. The rig's own say, after their prefix, what
 # happened and by its name, so a notification found in the notification fixture's log is matched to
 # the one sentence that made it.
 KEY_CAUSES = ("Untuned", "Unstarted", "Stopped", "NoKey", "FailedTool", "ProcessSignal")
@@ -707,7 +542,7 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
                  audio_kept="Forever", text_kept="Forever",
                  live=False, stall=5,
                  start_deadline=2, desktop_deadline=5, live_shortest=0,
-                 live_chunk=100, backend_timeout=20):
+                 live_chunk=100, backend_timeout=20, capacity=64):
     protocol = ("OpenAiRealtimeTranscription.{ 24000 %d %d }" % (live_chunk, live_shortest) if live
                 else "OpenAiTranscription")
     address = ("ws://127.0.0.1:%d/v1/realtime?intent=transcription" % REALTIME_PORT if live
@@ -720,12 +555,12 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
     server = "AudioServerAddress.unix:%s" % os.path.join(PA, "xdg", "pulse", "native")
     return (
         "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
-        "%s %d %d %d "
+        "%s %d %d %d %d "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
         "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } }"
     ) % (" ".join(backends), " ".join(order_list), delivery, retranscription_delivery, sequence,
          audio_kept, text_kept,
-         source, audio_dir, stall, start_deadline, desktop_deadline, server)
+         source, audio_dir, stall, start_deadline, desktop_deadline, capacity, server)
 
 
 def make_wav(name, ids):

@@ -1,34 +1,20 @@
 # listener-tests
 
-Independent tests of the Listener: Memory oracles (`tests/scenarios.rs`; the tests that run the store
-in a child process under a file-size limit or a strace fault are `tests/kernel_refusals.rs`, a
-binary of its own so that no store test reopens a store beside a spawning thread), the greetings of its
-sockets (`tests/greetings.rs`), and runtime scenarios that run the built Listener binaries end to end
-(`runtime/`).
+Independent tests of the Listener: what its memory keeps and answers (`tests/memory.rs`), a store whose write
+the kernel refuses (`tests/kernel_refusals.rs`), its two contracts as they are spelled and as they cross a socket
+(`tests/contracts.rs`), and runtime scenarios that run the built Listener binaries end to end (`runtime/`).
 
-Version 0.11.0 tests Listener 3.0.0. The Listener's crates and its three contracts are pinned in
-`Cargo.toml`, the contracts at the revs that Listener pins. UPGRADES.md lists every version.
+Version 0.12.0 tests Listener 4.0.0. The Listener's memory and its three contracts are pinned in `Cargo.toml`,
+the contracts at the revs that Listener pins. UPGRADES.md lists every version.
 
-## Store fixture
-
-`fixtures/listener-1.6.0/listener.matrix` is a store of format 5, written by Listener 1.6.0. A test opens
-it with the current memory and reads it back whole, twice. `fixtures/README.md` says how it was made.
-
-## Memory oracles
+## Tests of the memory and the contracts
 
 ```sh
-cargo test --features datom --no-fail-fast        # against the pinned listener-memory (Cargo.toml)
-cargo test                                         # the same without the datom spellings
+cargo test --features datom          # against the pinned listener-memory (Cargo.toml)
+cargo test                           # the same without the spellings
 cargo clippy --all-targets --features datom -- -D warnings
 cargo fmt --check
-# the publication crash sweep, which needs strace (the flake's publication-crash check)
-cargo test --features datom --test kernel_refusals -- --ignored --exact --nocapture \
-  a_crash_after_the_record_commits_and_before_publication_leaves_the_final_path_absent_or_complete
 ```
-
-The oracles for `Recover` assert that an outstanding delivery claim is settled as Kept on every open and
-is never offered again; an explicit `Recall` or `RecallJob` answers with the settled text and starts no
-handoff of its own.
 
 To test an unlanded Listener, build through a Cargo `--config` patch that points the Listener,
 listener-library, signal-listener and meta-signal-listener git sources at local checkouts.
