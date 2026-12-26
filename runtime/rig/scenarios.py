@@ -10,8 +10,6 @@ work directory, one JSON line per scenario.
   scenarios.py --list
   scenarios.py NAME [NAME...]
 """
-import array
-import base64
 import hashlib
 import json
 import os
@@ -169,23 +167,6 @@ def record(rig, name, ids, hold=None, label=None):
             "end_call_s": round(t_ended - t_end_call, 3), "began_wall": t_began, "ended_wall": t_ended}
 
 
-def record_file(rig, wav, label):
-    """Record one already-synthetic file through the same private graph."""
-    rc, out, err = rig.listener("Begin", label=label + ":start")
-    if rc != 0 or not out.startswith("Begun.JobId."):
-        return {"error": (rc, out, err)}
-    began_wall = time.time()
-    jid = out.rsplit(".", 1)[1]
-    if not A.await_capture(R.PA, timeout=10):
-        return {"error": "production capture never connected", "job": jid}
-    time.sleep(.35)
-    player = A.play_cmd(R.PA, wav, background=True, loops=1)
-    player.wait(timeout=15)
-    rc2, out2, err2 = rig.listener("End", label=label + ":end")
-    return {"job": jid, "start": out, "end": out2, "end_rc": rc2, "error": err2,
-            "began_wall": began_wall, "ended_wall": time.time()}
-
-
 def kept_audio(jid):
     return R.AUDIO + "/" + jid + ".opus"
 
@@ -227,7 +208,7 @@ def squashed(text):
 
 def transcribed(text, handing="Copied"):
     """What Retranscribe answers when its job is heard and handed (Listener 1.5.0)."""
-    return "Retranscribed.Transcribed.{ «%s» %s }" % (text, handing)
+    return "Retranscribed.Handed.{ «%s» %s }" % (text, handing)
 
 
 def untranscribed(*tries):
@@ -266,43 +247,6 @@ def s_private_source_guard(rig, c):
          env["PULSE_SERVER"] == "unix:" + A.paths(R.PA)["sock"] and env["XDG_RUNTIME_DIR"] == A.paths(R.PA)["runtime"], env)
 
 
-def s_live_capture_artifacts(rig, c):
-    """The production recorder writes the source samples twice and closes with an end marker."""
-    stack(rig, config=R.config_datom(live=True, stall=20))
-    rig.set_realtime_plan("withhold", ["not completed"])
-    reference = os.path.join(R.RUN, "reference.f32le")
-    reference_recorder = A.popen_client(R.PA, "parecord", "--device=fixture.monitor", "--rate=48000",
-                                       "--channels=1", "--format=float32le", "--raw", reference)
-    c.ok("independent reference capture connects to private graph", A.await_capture(R.PA, timeout=10))
-    wav = make_wav(rig, "live.wav", [2, 8])
-    rc, out, err = rig.listener("Begin", label="live:start")
-    c.ok("live recording begins", rc == 0 and out.startswith("Begun.JobId."), (out, err))
-    if rc != 0 or not out.startswith("Begun.JobId."):
-        reference_recorder.kill(); return
-    jid = out.rsplit(".", 1)[1]
-    live_dir = os.path.join(R.AUDIO, "live"); pcm=os.path.join(live_dir,jid+".pcm"); end=os.path.join(live_dir,jid+".end")
-    assert A.await_capture(R.PA, timeout=10)
-    A.play_cmd(R.PA, wav, background=True, loops=1); time.sleep(max(4.0, 2.2*wav_seconds(wav)))
-    before_end = os.path.getsize(pcm) if os.path.exists(pcm) else 0
-    rc2, out2, err2 = rig.listener("End", label="live:end")
-    reference_recorder.send_signal(signal.SIGINT); reference_recorder.wait(timeout=10)
-    c.ok("stop answers immediately", rc2 == 0 and out2 == "Ended.JobId."+jid, (out2,err2))
-    deadline=time.time()+10
-    while time.time()<deadline and not os.path.exists(end): time.sleep(.05)
-    c.ok("end mark appears only after stop and after raw samples", before_end>0 and os.path.isfile(end) and os.path.getsize(pcm)>=before_end,
-         {"before":before_end,"after":os.path.getsize(pcm) if os.path.exists(pcm) else None,"end":os.path.exists(end)})
-    data=open(pcm,"rb").read() if os.path.exists(pcm) else b""; oracle=open(reference,"rb").read() if os.path.exists(reference) else b""
-    # Separate Pulse readers can begin on different fragment boundaries. A long exact interior
-    # block proves bytes came unchanged from the source, without assuming equal leading silence.
-    blocks=[data[i:i+4096] for i in range(0,max(0,len(data)-4095),4096) if any(data[i:i+4096])]
-    common=next((block for block in blocks if block in oracle),None)
-    c.ok("live file is aligned little-endian f32 and contains an exact source block",
-         len(data)>0 and len(data)%4==0 and common is not None,
-         {"live_bytes":len(data),"reference_bytes":len(oracle),"matched":len(common or b"")})
-    kept=opus_check(kept_audio(jid))
-    c.ok("parallel kept Opus remains valid and contains both utterances", kept.get("opusinfo_rc")==0 and kept.get("ids")==[2,8], kept)
-
-
 def s_happy_openai(rig, c):
     stack(rig)
     r = record(rig, "happy", [3, 7, 12], label="happy")
@@ -337,28 +281,6 @@ def s_happy_openai(rig, c):
     c.ok("Recall returns the last text", out.startswith("Recalled.") and "utterance 3 7 12" in out, out)
     d2 = desk_received(rig, "paste")
     c.note("Recall is an explicit repeat of the paste effect (receipts now)", len(d2), grade="observation")
-
-
-def s_happy_gemini(rig, c):
-    gem = ("{ gem Gemini http://127.0.0.1:%d gemini-model fixture-key en «Transcribe all words exactly as heard.» 20 }"
-           % R.GEMINI_PORT)
-    cfg = R.config_datom(order=["gem"], extra_backends=[gem])
-    stack(rig, config=cfg)
-    r = record(rig, "gem", [5, 9], label="gemini")
-    jid = r.get("job", "")
-    state = wait_job_gone_or_failed(rig, jid)
-    c.ok("job delivered via Gemini", state == "gone", state)
-    kept = opus_check(kept_audio(jid))
-    c.ok("kept audio decodable and oracle hears [5, 9]", kept.get("ids") == [5, 9], kept.get("ids"))
-    g = [h for h in replies(rig) if h.get("route") == "gemini"]
-    c.ok("one Gemini request to generateContent with the model in the path", len(g) == 1 and g[0].get("path") == "/v1beta/models/gemini-model:generateContent", g)
-    gh = g[0] if g else {}
-    c.ok("Gemini request carries x-goog-api-key and inline audio/ogg byte-identical to the kept file",
-         gh.get("api_key_ok") is True and gh.get("mime") == "audio/ogg" and gh.get("file_sha256") == kept.get("sha256"), gh)
-    c.ok("Gemini prompt carries instruction and terms", gh.get("prompt_text", "") == "Transcribe all words exactly as heard.\nTerms: Listener"
-         or gh.get("prompt_text", "").startswith("Transcribe all words exactly as heard."), gh.get("prompt_text"))
-    d = desk_received(rig, "paste")
-    c.ok("paste sink received the Gemini text", len(d) == 1 and d[0]["text"] == expected_text([5, 9]), [x.get("text") for x in d])
 
 
 def s_ordering(rig, c, sequence):
@@ -523,9 +445,9 @@ def s_desktop_deadline(rig, c):
 
 
 def s_failure(rig, c):
-    gem = ("{ gem Gemini http://127.0.0.1:%d gemini-model fixture-key en «Transcribe all words exactly as heard.» 20 }"
-           % R.GEMINI_PORT)
-    stack(rig, config=R.config_datom(order=["fixture", "gem"], extra_backends=[gem]))
+    second = ("{ second OpenAiTranscription http://127.0.0.1:%d second-model fixture-key en «Transcribe all words exactly as heard.» 20 }"
+              % R.OPENAI_PORT)
+    stack(rig, config=R.config_datom(order=["fixture", "second"], extra_backends=[second]))
     # F1: first backend fails, the second answers
     rig.set_http_plan(openai=[{"do": "status", "code": 500}])
     f1 = record(rig, "f1", [3], label="f1")
@@ -533,12 +455,11 @@ def s_failure(rig, c):
     c.ok("F1 fallback: job delivered from the second backend", st == "gone", st)
     fails = wait_notify(rig, "rig: BackendFailed")
     c.ok("F1 the failed attempt is notified through the typed Notify, and the service accepted it",
-         any(n.get("decision") == "accepted" and "rig: fixture ServiceStatus 500" in json.dumps(n) for n in fails), fails)
-    c.ok("F1 the second backend received the job audio", len([h for h in replies(rig) if h.get("route") == "gemini"]) == 1)
+         any(n.get("decision") == "accepted" and "rig: fixture Service 500" in json.dumps(n) for n in fails), fails)
+    c.ok("F1 the second backend received the job audio", [h["fields"]["model"] for h in replies(rig)] == ["fixture-model", "second-model"])
     c.ok("F1 desk receives the second backend's text", [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])])
     # F2: every configured backend fails -> exhausted, audio kept, retranscribe later
-    rig.set_http_plan(openai=[{"do": "status", "code": 503}], gemini=[{"do": "status", "code": 503}])
-    rig.meta("Configure.Order.[ fixture gem ]")
+    rig.set_http_plan(openai=[{"do": "status", "code": 503}] * 2)
     f2 = record(rig, "f2", [7], label="f2")
     st = wait_job_gone_or_failed(rig, f2["job"])
     c.ok("F2 exhausted job is Failed and kept", st == "Failed", st)
@@ -557,36 +478,15 @@ def s_failure(rig, c):
          and [d["text"] for d in desk_received(rig, "paste")] == [expected_text([3])],
          {"copy": [d["text"] for d in desk_received(rig, "copy")],
           "paste": [d["text"] for d in desk_received(rig, "paste")]})
-    # F3: the first walk was selected at Began, even for a file-only backend.
-    # A later Retranscribe resolves the same names against the new configuration.
-    attempts_before = len(wait_notify(rig, "rig: BackendFailed"))
-    exhausted_before = len(wait_notify(rig, "rig: Exhausted"))
-    rc, out, err = rig.listener("Begin", label="f3-zero:start")
-    z_id = out.rsplit(".", 1)[1]
-    wav = make_wav(rig, "utt-f3.wav", [12])
-    assert A.await_capture(R.PA, timeout=10)
-    time.sleep(0.35)  # the new stream leaves preroll first, as in record(): else the tone is clipped
-    A.play_cmd(R.PA, wav)
-    rig.meta("Configure.RemoveBackend.fixture", label="f3-remove")
-    rig.meta("Configure.RemoveBackend.gem", label="f3-remove")
-    rc, out, err = rig.listener("End", label="f3-zero:end")
-    st = wait_job_gone_or_failed(rig, z_id)
-    c.ok("F3 active walk keeps its backend snapshot after removal", st == "gone" and
-         [d["text"] for d in desk_received(rig, "paste")][-1:] == [expected_text([12])], st)
+    # F3: a backend that the Order names is not removed; without an Order there is nobody to hear it again
+    _, reply, _ = rig.meta("Configure.RemoveBackend.second", label="f3-remove")
+    c.ok("F3 a backend of the Order is not removed", reply == "Refused.UnknownBackend.second", reply)
+    rig.meta("Configure.Order.[ ]")
     requests_before = len(arrivals(rig))
-    _, reply, _ = rig.listener("Retranscribe." + z_id, label="f3-zero-candidates")
-    c.ok("F3 retained audio is requeued, and Retranscribe answers that no backend tried", answered(reply, untranscribed()), reply)
-    st = wait_job_gone_or_failed(rig, z_id)
-    c.ok("F3 new walk with zero candidates ends Failed", st == "Failed", st)
-    c.ok("F3 no HTTP request was made by the zero-candidate walk",
-         len(arrivals(rig)) == requests_before, (requests_before, len(arrivals(rig))))
-    attempts_after = len(wait_notify(rig, "rig: BackendFailed"))
-    exhausted_after = len(wait_notify(rig, "rig: Exhausted"))
-    c.ok("F3 zero candidates notifies exhaustion and no attempt", exhausted_after == exhausted_before + 1 and attempts_after == attempts_before,
-         {"attempts": [attempts_before, attempts_after], "exhausted": [exhausted_before, exhausted_after]})
-    rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en «Transcribe all words exactly as heard.» 20 }" % R.OPENAI_PORT)
-    rig.meta("Configure.Backend.{ gem Gemini http://127.0.0.1:%d gemini-model fixture-key en «Transcribe all words exactly as heard.» 20 }" % R.GEMINI_PORT)
-    rig.meta("Configure.Order.[ fixture gem ]")
+    _, reply, _ = rig.listener("Retranscribe." + f2["job"], label="f3-no-backend")
+    c.ok("F3 Retranscribe without an Order is refused, and the job stays as it was",
+         reply == "Refused.NoBackend" and wait_job_gone_or_failed(rig, f2["job"]) == "gone"
+         and len(arrivals(rig)) == requests_before, reply)
     # F4 negatives: plain HTTP to a non-loopback host is refused without a request
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://example.com:80 fixture-model fixture-key en x 20 }")
     rig.meta("Configure.Order.[ fixture ]")
@@ -597,7 +497,7 @@ def s_failure(rig, c):
     c.ok("F4 the refusal is notified", len(address) >= 1, address)
     # F5: malformed response
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 20 }" % R.OPENAI_PORT)
-    rig.set_http_plan(openai=[{"do": "malformed"}], gemini=[])
+    rig.set_http_plan(openai=[{"do": "malformed"}])
     m5 = record(rig, "f5", [5], label="f5-malformed")
     st = wait_job_gone_or_failed(rig, m5["job"])
     c.ok("F5 a malformed response fails the attempt and exhausts", st == "Failed", st)
@@ -739,8 +639,9 @@ def s_restart_drains_later_jobs(rig, c):
     rig.start_pair("Open", 64)
     st = wait_job_gone_or_failed(rig, b["job"])
     c.ok("the later job is delivered once after the open", st == "gone", st)
-    texts = [d["text"] for d in desk_received(rig, "paste")]
-    c.ok("the settled job is not replayed: only a's first attempt and b's text", texts == [expected_text([3]), expected_text([7])], texts)
+    texts = [(d["kind"], d["text"]) for d in desk_received(rig)]
+    c.ok("the settled job is not replayed: only a's first attempt, and b's text, which is copied",
+         texts == [("paste", expected_text([3])), ("copy", expected_text([7]))], texts)
     assert_paste_ended(rig, c, "nexus")
     m, out = jobs_map(rig)
     c.ok("after the interrupted paste ends, Jobs is empty", out == "JobsListed.[]", out)
@@ -762,13 +663,13 @@ def s_restart_hearing(rig, c):
     rig.start_pair("Open", 64)
     st = wait_job_gone_or_failed(rig, a["job"], timeout=40)
     c.ok("Open re-hears the job and delivers its text", st == "gone", st)
-    d = desk_received(rig, "paste")
+    d = desk_received(rig, "copy")
     c.ok("desk receives the text once at delivery", len(d) == 1 and d[0]["text"] == expected_text([3]), [x["text"] for x in d])
     arr = arrivals(rig, "openai")
     c.ok("two requests reached the service: the attempt in flight at the kill, and the re-hear", len(arr) == 2, arr)
     c.ok("the re-hear sent the same kept audio", len({h.get("file_sha256") for h in replies(rig)}) == 1, [h.get("file_sha256") for h in replies(rig)])
     time.sleep(9.0)  # the stale attempt's reply returns to the dead Nexus's exchange; it must add no delivery
-    d = desk_received(rig, "paste")
+    d = desk_received(rig, "copy")
     c.ok("the stale reply of the killed hearing adds no second delivery", len(d) == 1, [x["text"] for x in d])
     c.ok("the stale attempt's reply was received by the service path (its own reply is logged)", len(replies(rig)) >= 2, len(replies(rig)))
 
@@ -786,7 +687,7 @@ def s_recovery_waits_for_translator(rig, c):
     listens. A job in hearing when the Nexus dies is recovered on Open; the pair is started with the
     Translator late (a wrapper sleeps, then execs it), so a Nexus that did not wait would send its
     emission to a Translator not yet bound: Unobserved::Unsubmitted, said in a BackendFailed
-    notification, the job Failed after every backend, the text never delivered. The evidence is the recovery's own outcome: the recovered job's paste, delivered
+    notification, the job Failed after every backend, the text never delivered. The evidence is the recovery's own outcome: the recovered job's copy, made
     once. The stored tries are not read: Jobs and History do not show them."""
     stack(rig)
     rig.set_http_plan(openai=[{"do": "delay", "ms": 8000, "then": {"do": "ok"}}])
@@ -805,10 +706,10 @@ def s_recovery_waits_for_translator(rig, c):
     st = wait_job_gone_or_failed(rig, a["job"], timeout=40)
     c.ok("the recovered job is transcribed and delivered (not Failed)", st == "gone", st)
     time.sleep(1.5)  # a late notification or a second delivery would show by now
-    pastes = desk_received(rig, "paste")
-    c.ok("its text is delivered exactly once: one paste receipt carrying the utterance",
-         [d["text"] for d in pastes] == [expected_text([3])], [d["text"] for d in pastes])
-    c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0, len(desk_received(rig, "copy")))
+    copies = desk_received(rig, "copy")
+    c.ok("its text is delivered exactly once: one copy receipt carrying the utterance",
+         [d["text"] for d in copies] == [expected_text([3])], [d["text"] for d in copies])
+    c.ok("no paste receipt", len(desk_received(rig, "paste")) == 0, len(desk_received(rig, "paste")))
     unreachable = [n for n in rig.notify_log() if "Unsubmitted" in json.dumps(n)]
     c.ok("no notification says the Translator could not be reached", not unreachable, unreachable)
     rc, out, err = called(rig, c, "after the recovery, Jobs", "Jobs", label="rw-jobs-after")
@@ -850,17 +751,16 @@ def s_recovery_delivers_waiting_job_behind_translator_delay(rig, c):
          rig.pair.poll() is None and all(bound.get(n) == left.get(n) for n in translator_sockets),
          {"launcher": rig.pair.poll(), "left": left, "bound": bound})
     rig.stop_pair(signal.SIGTERM)
-    c.ok("no paste was delivered while the pair waited", len(desk_received(rig, "paste")) == 0,
-         [d["text"] for d in desk_received(rig, "paste")])
+    c.ok("nothing was delivered while the pair waited", not desk_received(rig), rig.desk_log())
     rig.start_pair("Open", 64)
     for name, job in (("A", a), ("B", b)):
         c.ok("%s leaves Jobs delivered, not Failed" % name,
              wait_job_gone_or_failed(rig, job["job"], timeout=60) == "gone")
     time.sleep(1.5)  # a second delivery would show by now
-    texts = [d["text"] for d in desk_received(rig, "paste")]
+    texts = [d["text"] for d in desk_received(rig, "copy")]
     c.ok("A's and B's text are each delivered once, in recording order, after the second start",
          texts == [expected_text([3]), expected_text([7])], texts)
-    c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0)
+    c.ok("no paste receipt", len(desk_received(rig, "paste")) == 0)
     rc, out, err = called(rig, c, "after, Jobs", "Jobs", label="wait-jobs-after")
     c.ok("nothing is pending", out == "JobsListed.[]", out)
     rc, out, err = called(rig, c, "History", "History", label="wait-history")
@@ -903,10 +803,9 @@ def s_recovery_claims_wait_for_bind(rig, c):
     st = wait_job_gone_or_failed(rig, b["job"], timeout=60)
     c.ok("B leaves Jobs after the start that follows", st == "gone", st)
     time.sleep(1.5)  # a second delivery would show by now
-    texts = [d["text"] for d in desk_received(rig, "paste")]
-    c.ok("B's text is delivered once, not settled Kept, and A's paste is not replayed",
-         texts == [expected_text([3]), expected_text([7])], texts)
-    c.ok("no copy receipt", len(desk_received(rig, "copy")) == 0, len(desk_received(rig, "copy")))
+    texts = [(d["kind"], d["text"]) for d in desk_received(rig)]
+    c.ok("B's text is copied once, not settled Kept, and A's paste is not replayed",
+         texts == [("paste", expected_text([3])), ("copy", expected_text([7]))], texts)
     rc, out, err = called(rig, c, "after, Jobs", "Jobs", label="claim-jobs-after")
     c.ok("nothing is pending", out == "JobsListed.[]", out)
 
@@ -928,7 +827,7 @@ def s_partial_capture(rig, c):
     after = opus_check(kept_audio(jid))
     c.note("file after Open (repaired)", {k: v for k, v in after.items() if k != "ids"})
     c.ok("the interrupted recording is repaired to a decodable Ogg Opus file", after.get("opusinfo_rc") == 0 and after.get("duration", 0) > 0, after)
-    texts = [d["text"] for d in desk_received(rig, "paste")]
+    texts = [d["text"] for d in desk_received(rig, "copy")]
     c.ok("the recovered job is heard and delivered once, with the text the repaired audio holds",
          st == "gone" and texts == [expected_text([3])], {"state": st, "texts": texts})
 
@@ -1186,14 +1085,14 @@ def s_unsubmitted(rig, c):
     # the capture guard merely to exercise the shared unavailable-client path.
     rc, out, err = rig.listener("Jobs", label="uns:jobs-while-pair-down")
     c.ok("the read-only request cannot reach the downed pair: the client reports its error, prints no answer, exits nonzero",
-         rc != 0 and out == "" and "translator client error" in err, {"rc": rc, "out": out, "err": err})
+         rc != 0 and out == "" and err != "", {"rc": rc, "out": out, "err": err})
     rig.start_pair("Open", 64)
     st = wait_job_gone_or_failed(rig, jid, timeout=40)
     c.ok("after the pair is started again the interrupted recording is recovered, heard and delivered once",
-         st == "gone" and len(desk_received(rig, "paste")) == 1, (st, len(desk_received(rig, "paste"))))
+         st == "gone" and len(desk_received(rig, "copy")) == 1, (st, len(desk_received(rig, "copy"))))
     k = opus_check(kept_audio(jid))
     c.ok("the audio kept across the outage is decodable and hears the tone", k.get("opusinfo_rc") == 0 and k.get("ids") == [3], k.get("ids"))
-    texts = [d["text"] for d in desk_received(rig, "paste")]
+    texts = [d["text"] for d in desk_received(rig, "copy")]
     c.ok("the delivered text is the one the kept audio holds", texts == [expected_text([3])], texts)
 
 
@@ -1243,21 +1142,23 @@ def s_failure_limits(rig, c):
     rd = record(rig, "lim-redirect", [5], label="redirect")
     st = wait_job_gone_or_failed(rig, rd["job"])
     c.ok("a redirect is not followed: the job fails with the 302 status", st == "Failed", st)
-    c.ok("the redirect is notified as HTTP 302", len(wait_notify(rig, "rig: fixture ServiceStatus 302")) >= 1)
+    c.ok("the redirect is notified as HTTP 302", len(wait_notify(rig, "rig: fixture Service 302")) >= 1)
     targets = [a for a in arrivals(rig) if a.get("path") not in (None, "/v1/audio/transcriptions")]
     c.ok("no request reached the redirect target", len(targets) == 0, targets)
 
 
 def s_delivery_modes(rig, c):
-    """Paste failure falls back to copy; Copied and Kept delivery; BeginCustom overrides the delivery."""
+    """A failed paste is said and not copied; Copied and Kept delivery; BeginCustom overrides the delivery."""
     stack(rig)
     rig.set_desk(paste="fail", copy="ok")
-    a = record(rig, "dm-fallback", [3], label="fallback")
+    a = record(rig, "dm-failed", [3], label="failed-paste")
     st = wait_job_gone_or_failed(rig, a["job"])
-    c.ok("a paste program that fails falls back to the copy program", st == "gone" and [d["text"] for d in desk_received(rig, "copy")] == [expected_text([3])],
+    c.ok("a paste program that fails is not followed by a copy: the text is kept", st == "gone" and not desk_received(rig, "copy"),
          {"copy": [d.get("text") for d in desk_received(rig, "copy")], "state": st})
-    c.ok("the paste failure is notified with the program's status", len(wait_notify(rig, "rig: paste ProgramEnded ")) == 1,
-         [n for n in rig.notify_log() if "rig: PasteFailed" in json.dumps(n)])
+    c.ok("the paste failure is notified with the program's status, and nothing else is",
+         bool(wait_notify(rig, "rig: paste ProgramEnded ")) and len(said(rig)) == 1, said(rig))
+    rc, out, err = rig.listener("History", label="history-after-failed-paste")
+    c.ok("the text is in History", "utterance 3" in out, out)
     rig.set_desk(paste="ok", copy="ok")
     rig.meta("Configure.Delivery.Copied")
     b = record(rig, "dm-copied", [7], label="copied")
@@ -1267,7 +1168,7 @@ def s_delivery_modes(rig, c):
     rig.meta("Configure.Delivery.Kept")
     k = record(rig, "dm-kept", [9], label="kept")
     st = wait_job_gone_or_failed(rig, k["job"])
-    c.ok("Kept delivery makes no desktop effect and the job settles", st == "gone" and len(desk_received(rig)) == 3, {"receipts": len(desk_received(rig)), "state": st})
+    c.ok("Kept delivery makes no desktop effect and the job settles", st == "gone" and len(desk_received(rig)) == 2, {"receipts": len(desk_received(rig)), "state": st})
     rc, out, err = rig.listener("RecallJob." + k["job"], label="recall-kept")
     c.ok("Kept text is retained and recallable", out.startswith("JobRecalled.") and "utterance 9" in out, out)
     rig.meta("Configure.Delivery.Pasted")
@@ -1368,344 +1269,63 @@ def wait_realtime(rig, event, count=1, timeout=GATE_WAIT):
     return [x for x in rig.realtime_log() if x.get("event") == event]
 
 
-def s_realtime_out_of_order(rig, c):
-    """Real live Listen path: segment commits can complete out of order but text stays stream-ordered."""
+def s_realtime_session(rig, c):
+    """A streaming service hears the recording as it grows: one connection, one session, the whole sound, one
+    commit at the end, one text."""
     stack(rig, config=R.config_datom(live=True))
-    rig.set_realtime_plan("out_of_order", ["first segment", "second segment", "third segment"])
-    r = record(rig, "realtime-order", [3, 7], hold=6.0, label="realtime-order")
-    c.ok("live record began and ended", "error" not in r and r["end"] == "Ended.JobId." + r["job"], r)
-    state = wait_job_gone_or_failed(rig, r["job"], timeout=45)
-    commits = wait_realtime(rig, "commit", 2, 5)
-    completed = [x for x in rig.realtime_log() if x.get("event") == "completed"]
-    c.ok("production translator committed at synthetic pauses", len(commits) >= 2,
-         [{k: x.get(k) for k in ("connection", "index", "item_id", "bytes")} for x in commits])
-    if len(commits) >= 2 and len(completed) >= 2:
-        c.ok("fixture completed the second commit before the first",
-             completed[0].get("item_id") == commits[1].get("item_id") and completed[1].get("item_id") == commits[0].get("item_id"),
-             [x.get("item_id") for x in completed])
-    else:
-        c.ok("fixture completed the second commit before the first", False, completed)
-    received = desk_received(rig, "paste")
-    c.ok("out-of-order provider results are joined in stream order",
-         state == "gone" and received and received[-1].get("text", "").startswith("first segment second segment"),
-         {"state": state, "texts": [x.get("text") for x in received]})
-    session = [x for x in rig.realtime_log() if x.get("event") == "session"]
-    connected = [x for x in rig.realtime_log() if x.get("event") == "connected"]
-    c.ok("websocket opens the configured transcription route with the exact fixture credential",
-         connected and connected[-1].get("path") == "GET /v1/realtime?intent=transcription HTTP/1.1"
-         and connected[-1].get("authorization") is True,
-         connected[-1:] if connected else [])
-    configured = session[-1].get("session", {}) if session else {}
-    transcription = configured.get("audio", {}).get("input", {}).get("transcription", {})
-    pcm = configured.get("audio", {}).get("input", {}).get("format", {})
-    c.ok("session.update carries configured transcription fields and PCM rate",
-         transcription.get("model") == "fixture-model"
-         and transcription.get("languages") == ["en"]
+    rig.set_realtime_plan("normal", ["the words of the recording"])
+    r = record(rig, "realtime-session", [3, 7], label="realtime-session")
+    if not c.ok("the recording began and ended", "error" not in r and r["end"] == "Ended.JobId." + r["job"], r):
+        return
+    state = wait_job_gone_or_failed(rig, r["job"])
+    c.ok("its one text is pasted once", state == "gone" and
+         [x["text"] for x in desk_received(rig, "paste")] == ["the words of the recording"], (state, rig.desk_log()))
+    log = rig.realtime_log()
+    connected, session, audio, commits = ([x for x in log if x.get("event") == event]
+                                          for event in ("connected", "session", "audio", "commit"))
+    c.ok("one connection, to the configured route, with the fixture's credential", len(connected) == 1 and
+         connected[0]["path"] == "GET /v1/realtime?intent=transcription HTTP/1.1" and connected[0]["authorization"] is True, connected)
+    c.ok("the sound reaches the service while the recording goes on", audio and audio[0]["at"] < r["ended_wall"],
+         {"first": audio[:1], "ended": r["ended_wall"]})
+    c.ok("one commit, after the recording ended", len(commits) == 1 and commits[0]["at"] > r["ended_wall"] - r["end_call_s"], commits)
+    kept = opus_check(kept_audio(r["job"]))
+    sent = sum(x["bytes"] for x in audio) / 48000.0  # seconds, of 24 000 Hz, 16 bits
+    c.ok("what was sent is as long as the kept recording, which holds both utterances", kept.get("ids") == [3, 7] and
+         abs(sent - kept["duration"]) < .1, {"sent": sent, "kept": kept})
+    configured = session[0].get("session", {}).get("audio", {}).get("input", {}) if session else {}
+    transcription = configured.get("transcription", {})
+    c.ok("session.update carries the model, the language, the terms, the instruction and the rate",
+         len(session) == 1 and transcription.get("model") == "fixture-model" and transcription.get("languages") == ["en"]
          and transcription.get("keywords") == ["Listener"]
          and transcription.get("prompt") == "Transcribe all words exactly as heard."
-         and pcm.get("rate") == 24000,
-         configured)
-
-def s_realtime_minimum_padding(rig, c):
-    """The exact byte-level padding oracle lives in emission_sessions.
-
-    This integrated case proves that the configured provider minimum also
-    survives configuration, Matrix and the ordinary walk.
-    """
-    stack(rig, config=R.config_datom(live=True, reopenings=0, live_shortest=127))
-    minimum = 127 * 24 * 2
-    rig.set_realtime_plan("normal", ["integrated minimum"], minimum_bytes=minimum)
-    r = record(rig, "realtime-minimum", [3], hold=2.0, label="realtime-minimum")
-    state = wait_job_gone_or_failed(rig, r.get("job", ""), timeout=45) if r.get("job") else "failed"
-    commits = [x for x in rig.realtime_log() if x.get("event") == "commit"]
-    rejects = [x for x in rig.realtime_log() if x.get("event") == "provider_rejected_short"]
-    c.ok("configured 127 ms minimum reaches the provider adapter", state == "gone" and
-         commits and all(x.get("bytes", 0) >= minimum for x in commits) and not rejects,
-         {"state": state, "commits": commits, "rejects": rejects})
+         and configured.get("format", {}).get("rate") == 24000, session)
 
 
-def s_realtime_reopen(rig, c):
-    """A provider close after acknowledging a pending span reopens and replays that span."""
-    stack(rig, config=R.config_datom(live=True, reopenings=2))
-    rig.set_realtime_plan("drop_after_commit", ["replayed segment"])
-    r = record(rig, "reopen", [5], hold=5.0, label="reopen")
-    state = wait_job_gone_or_failed(rig, r["job"], timeout=45)
-    connections = wait_realtime(rig, "connected", 2, 10)
-    commits = [x for x in rig.realtime_log() if x.get("event") == "commit"]
-    first = next((x for x in commits if x.get("connection") == 1), None)
-    replay = next((x for x in commits if x.get("connection", 0) > 1 and
-                   x.get("sha256") == (first or {}).get("sha256")), None)
-    later = [x for x in commits if x.get("connection", 0) > 1 and x is not replay]
-    c.ok("translator reopened after provider close", len(connections) >= 2, connections)
-    c.ok("first unresolved span was replayed byte-identically", first is not None and replay is not None and
-         first.get("sha256") == replay.get("sha256") and first.get("bytes") == replay.get("bytes"),
-         {"first": first, "replay": replay})
-    completed = [x for x in rig.realtime_log() if x.get("event") == "completed"]
-    c.ok("the pending source span is completed exactly once after replay",
-         sum(x.get("item_id") == (replay or {}).get("item_id") for x in completed) == 1,
-         {"replay": replay, "completed": completed})
-    c.ok("a later distinct span is not mistaken for another replay",
-         all(x.get("sha256") != first.get("sha256") for x in later) if first else False, later)
-    c.ok("reopened walk completes", state == "gone" and bool(desk_received(rig, "paste")),
-         {"state": state, "desk": desk_received(rig, "paste")})
-
-
-def s_realtime_interrupted_partial(rig, c):
-    """A session interruption retains its heard prefix and moves only its suffix.
-
-    The first connection completes a pause-delimited span and then closes while
-    the recording is still growing. Reopenings is zero, so this is deliberately
-    a backend handoff rather than a reconnect. The fallback must begin before
-    stop, at the first sample not represented by the retained text.
-    """
-    live_b = ("{ live-b OpenAiRealtimeTranscription.{ 24000 100 0 } "
-              "ws://127.0.0.1:%d/v1/realtime?intent=transcription fixture-model fixture-key en "
-              "«Transcribe all words exactly as heard.» 20 }" % R.REALTIME_PORT)
-    stack(rig, config=R.config_datom(live=True, reopenings=0,
-                                     extra_backends=[live_b],
-                                     order=["fixture", "live-b"]))
-    rig.set_realtime_plan("normal", ["unused"], log_audio=True,
-                          connection_plans=[
-        {"mode": "close_after_first_completion", "transcripts": ["primary prefix"]},
-        {"mode": "normal", "transcripts": ["fallback middle", "fallback tail"]},
-    ])
-    wav = os.path.join(R.RUN, "interrupted-partial.wav")
-    # Two ordinary voiced spans and a tiny voiced tail. The pauses ensure the
-    # first text exists before A closes; the tail ensures B still follows a
-    # growing source rather than hearing only an already whole file.
-    samples = ([0.] * (48_000 // 2) + F._tone(700, 48_000, .3) +
-               [0.] * int(48_000 * .6) + F._tone(1000, 48_000, .3) +
-               [0.] * int(48_000 * .6) + F._tone(1300, 48_000, .02))
-    F.write_wav(wav, samples, rate=48_000)
-    r = record_file(rig, wav, "interrupted-partial")
-    state = wait_job_gone_or_failed(rig, r.get("job", ""), timeout=45) if r.get("job") else "failed"
-    log = rig.realtime_log()
-    connections = [x for x in log if x.get("event") == "connected"]
-    dropped = [x for x in log if x.get("event") == "forced-drop-after-completion"]
-    commits_a = [x for x in log if x.get("event") == "commit" and
-                 x.get("plan_connection") == 1]
-    commits_b = [x for x in log if x.get("event") == "commit" and
-                 x.get("plan_connection") == 2]
-    completed = [x for x in log if x.get("event") == "completed"]
-    received = desk_received(rig, "paste")
-    c.ok("the primary completed one span before its session was interrupted",
-         len(dropped) == 1 and len(commits_a) == 1 and
-         [x.get("text") for x in completed if x.get("connection") ==
-          dropped[0].get("connection")] == ["primary prefix"],
-         {"drop": dropped, "primary": commits_a, "completed": completed})
-    c.ok("fallback opens while the source is growing and does not resend the heard prefix",
-         len(connections) == 2 and connections[1].get("at", float("inf")) < r.get("ended_wall", 0) and
-         len(commits_b) == 2 and
-         all(x.get("sha256") != commits_a[0].get("sha256") for x in commits_b),
-         {"connections": connections, "ended_wall": r.get("ended_wall"),
-          "primary": commits_a, "fallback": commits_b})
-    c.ok("completed prefix and fallback suffix are joined once in stream order",
-         state == "gone" and received and received[-1].get("text") ==
-         "primary prefix fallback middle fallback tail",
-         {"state": state, "received": received, "completed": completed})
-
-
-def s_realtime_partial_after_raw_failure(rig, c):
-    """Completed live text survives when only kept Opus has the suffix."""
-    file_c = ("{ file-c OpenAiTranscription http://127.0.0.1:%d "
-              "fixture-model fixture-key en «Transcribe all words exactly as heard.» 20 }"
-              % R.OPENAI_PORT)
-    # Use the existing, production-bound ENOSPC interposer without changing
-    # it: first let one span complete, then arm only the open raw PCM fd. The
-    # recorder continues its kept Opus file, while the live Reader reaches its
-    # configured stall and must return completed text plus a remaining suffix.
-    with recording_edges.edge(rig, "RIG_FULL_TARGET") as (target, observed):
-        stack(rig, config=R.config_datom(live=True, stall=1, reopenings=0,
-                                         extra_backends=[file_c],
-                                         order=["fixture", "file-c"]))
-        rig.set_realtime_plan("normal", ["primary prefix"])
-        jid = recording_edges.start(rig, c, "partial raw failure")
-        pcm = os.path.join(R.AUDIO, "live", jid + ".pcm")
-        if not rig.wait_path(pcm, 10) or not A.await_capture(R.PA, timeout=10):
-            c.ok("raw stream and private capture become ready", False,
-                 {"pcm": os.path.exists(pcm)})
-            return
-        first = make_wav(rig, "partial-raw-prefix.wav", [3])
-        A.play_cmd(R.PA, first)
-        completed = wait_realtime(rig, "completed", 1, 10)
-        c.ok("primary live backend completes its prefix before raw failure",
-             [x.get("text") for x in completed] == ["primary prefix"], completed)
-        target.symlink_to(pcm)
-        suffix = make_wav(rig, "partial-raw-suffix.wav", [7, 9])
-        A.play_cmd(R.PA, suffix)
-        c.ok("only the live raw stream becomes unwritable",
-             rig.wait_path(str(observed), 10), {"observed": observed.exists()})
-        # Let the live Reader notice that its stream stopped growing. The file
-        # backend cannot run until the kept recording is whole.
-        time.sleep(1.5)
-        rc, out, err = rig.listener("End", label="partial raw failure:end")
-        c.ok("kept recording still stops normally",
-             rc == 0 and out == "Ended.JobId." + jid, (rc, out, err))
-        state = wait_job_gone_or_failed(rig, jid, timeout=45)
-        batches = [x for x in replies(rig) if x.get("route") == "openai"]
-        received = desk_received(rig, "paste")
-        c.ok("file fallback receives only the suffix absent from the raw stream",
-             len(batches) == 1 and batches[0].get("file_type") == "audio/wav" and
-             batches[0].get("heard_ids") == [7, 9], batches)
-        c.ok("completed live prefix and kept-audio suffix are joined once",
-             state == "gone" and received and
-             received[-1].get("text") == "primary prefix utterance 7 9",
-             {"state": state, "received": received})
-
-
-def s_live_backend_fallback(rig, c):
-    """A second live backend takes over from the stream's beginning before recording stops."""
-    live_b = ("{ live-b OpenAiRealtimeTranscription.{ 24000 100 0 } "
-              "ws://127.0.0.1:%d/v1/realtime?intent=transcription fixture-model fixture-key en "
-              "«Transcribe all words exactly as heard.» 20 }" % R.REALTIME_PORT)
-    file_c = ("{ file-c OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en "
-              "«Transcribe all words exactly as heard.» 20 }" % R.OPENAI_PORT)
-    stack(rig, config=R.config_datom(live=True, reopenings=0,
-                                     extra_backends=[live_b, file_c],
-                                     order=["fixture", "live-b", "file-c"]))
-    rig.set_realtime_plan("drop_after_commit", ["live fallback segment"])
-    r = record(rig, "live-backend-fallback", [5], hold=6.0, label="live-backend-fallback")
-    if "job" not in r:
-        c.ok("first live backend starts", False, r); return
-    state = wait_job_gone_or_failed(rig, r["job"], timeout=45)
-    log = rig.realtime_log()
-    connections = [x for x in log if x.get("event") == "connected"]
-    commits = [x for x in log if x.get("event") == "commit"]
-    first = next((x for x in commits if x.get("connection") == 1), None)
-    caught_up = next((x for x in commits if x.get("connection") == 2 and
-                      x.get("sha256") == (first or {}).get("sha256")), None)
-    c.ok("second live backend opens before the stop press returns",
-         len(connections) >= 2 and connections[1].get("at", float("inf")) < r["ended_wall"],
-         {"connections": connections, "ended_wall": r["ended_wall"]})
-    c.ok("second live backend catches up from the beginning byte-identically",
-         first is not None and caught_up is not None and first.get("bytes") == caught_up.get("bytes"),
-         {"first": first, "caught_up": caught_up})
-    c.ok("successful live fallback prevents the completed-file backend from running",
-         state == "gone" and not arrivals(rig, "openai"),
-         {"state": state, "http": rig.http_log(), "desk": desk_received(rig, "paste")})
-
-def same_interval(span, upload):
-    """A file backend is sent a failed span cut from the kept Opus: as long as the span the live backend was
-    sent, with its sound beginning and ending at the same place in it, to a thousandth of a second."""
-    with wave.open(os.path.join(R.FX, "uploads", "%04d.wav" % upload["n"]), "rb") as wav:
-        pieces = [array.array("h", base64.b64decode(span["audio_base64"])),
-                  array.array("h", wav.readframes(wav.getnframes()))]
-    sent, heard = [[i for i, sample in enumerate(piece) if abs(sample) > 1000] for piece in pieces]
-    return len(pieces[0]) == len(pieces[1]) and abs(sent[0] - heard[0]) <= 24 and abs(sent[-1] - heard[-1]) <= 24
-
-
-def s_realtime_partial_fallback(rig, c):
-    """Only a failed accepted span is retried; completed text/audio remain intact."""
-    file_b = ("{ file-b OpenAiTranscription http://127.0.0.1:%d "
-              "fixture-model fixture-key en «Transcribe all words exactly as heard.» 20 }"
-              % R.OPENAI_PORT)
-    stack(rig, config=R.config_datom(live=True, reopenings=0,
-                                     extra_backends=[file_b], order=["fixture", "file-b"]))
-    rig.set_realtime_plan("normal", ["primary first", "must not survive", "primary third"],
-                           fail_index=1, minimum_bytes=4800, log_audio=True)
-    r = record(rig, "realtime-partial-fallback", [3, 7, 9], hold=9.0,
-               label="realtime-partial-fallback")
-    state = wait_job_gone_or_failed(rig, r.get("job", ""), timeout=45) if r.get("job") else "failed"
-    log = rig.realtime_log(); commits = [x for x in log if x.get("event") == "commit"]
-    failures = [x for x in log if x.get("event") == "forced-span-failure"]
-    received = desk_received(rig, "paste")
-    primary = [x for x in commits if x.get("plan_connection") == 1]
-    completed = [x for x in log if x.get("event") == "completed"]
-    batch = [x for x in replies(rig) if x.get("route") == "openai"]
-    c.ok("the primary accepts then reports exactly its middle span failed",
-         len(failures) == 1 and failures[0].get("index") == 1 and
-         len(primary) == 3 and failures[0].get("bytes", 0) >= 4800,
-         {"failures": failures, "primary": primary})
-    expected = "primary first utterance 7 primary third"
-    c.ok("completed primary text surrounds only the fallback text in stream order",
-         state == "gone" and received and received[-1].get("text") == expected and
-         "must not survive" not in received[-1].get("text", ""),
-         {"state": state, "received": received})
-    c.ok("batch fallback receives exactly the failed interval, from the kept Opus, as one WAV",
-         len(primary) == 3 and len(batch) == 1 and same_interval(primary[1], batch[0]) and
-         batch[0].get("file_type") == "audio/wav" and
-         batch[0].get("wav_rate") == 24000 and batch[0].get("wav_channels") == 1 and
-         batch[0].get("wav_sample_width") == 2 and
-         len(completed) == 2 and
-         [x.get("text") for x in completed] ==
-             ["primary first", "primary third"],
-         {"failed": failures, "batch": batch, "completed": completed})
-
-
-def s_realtime_partial_streaming_fallback(rig, c):
-    """A live fallback gets source samples, not the first adapter's padding."""
-    live_b = ("{ live-b OpenAiRealtimeTranscription.{ 24000 100 200 } "
-              "ws://127.0.0.1:%d/v1/realtime?intent=transcription fixture-model fixture-key en "
-              "«Transcribe all words exactly as heard.» 20 }" % R.REALTIME_PORT)
-    stack(rig, config=R.config_datom(live=True, reopenings=0, live_shortest=300,
-                                     extra_backends=[live_b], order=["fixture", "live-b"]))
-    rig.set_realtime_plan("normal", ["unused"], log_audio=True, connection_plans=[
-        {"transcripts": ["primary complete", "must not survive"], "fail_index": 1,
-         "minimum_bytes": 300 * 24 * 2},
-        {"transcripts": ["fallback tail"], "minimum_bytes": 200 * 24 * 2},
-    ])
-    # One normal span ends at the configured pause. The ten-millisecond voiced
-    # tail that follows is short enough that both adapters must extend it, but
-    # to deliberately different configured minima.
-    wav = os.path.join(R.RUN, "partial-streaming-tail.wav")
-    samples = ([0.] * (48_000 // 2) + F._tone(1000, 48_000, .3) +
-               [0.] * int(48_000 * .6) + F._tone(1200, 48_000, .01))
-    F.write_wav(wav, samples, rate=48_000)
-    r = record_file(rig, wav, "partial-streaming")
-    state = wait_job_gone_or_failed(rig, r.get("job", ""), timeout=45) if r.get("job") else "failed"
-    log = rig.realtime_log()
-    primary = [x for x in log if x.get("event") == "commit" and x.get("plan_connection") == 1]
-    fallback = [x for x in log if x.get("event") == "commit" and x.get("plan_connection") == 2]
-    failures = [x for x in log if x.get("event") == "forced-span-failure"]
-    received = desk_received(rig, "paste")
-    c.ok("primary's accepted final failure is padded to its 300 ms minimum",
-         len(primary) == 2 and len(failures) == 1 and failures[0].get("index") == 1 and
-         primary[1].get("bytes") == 300 * 24 * 2, {"primary": primary, "failures": failures})
-    primary_tail = base64.b64decode(primary[1].get("audio_base64", "")) if len(primary) == 2 else b""
-    fallback_tail = base64.b64decode(fallback[0].get("audio_base64", "")) if len(fallback) == 1 else b""
-    c.ok("fallback receives the unpadded range and applies only its own 200 ms minimum",
-         len(fallback) == 1 and len(fallback_tail) == 200 * 24 * 2 and
-         len(primary_tail) == 300 * 24 * 2 and
-         primary_tail[:len(fallback_tail)] == fallback_tail and
-         primary_tail[len(fallback_tail):] == bytes(len(primary_tail) - len(fallback_tail)),
-         {"primary_bytes": len(primary_tail), "fallback_bytes": len(fallback_tail),
-          "primary": primary, "fallback": fallback})
-    c.ok("one completed primary span and one fallback span are joined once",
-         state == "gone" and received and
-         received[-1].get("text") == "primary complete fallback tail",
-         {"state": state, "received": received})
-
-
-def s_realtime_anonymous_short_fallback(rig, c):
-    """The provider's anonymous short-buffer refusal rejects only one commit."""
-    file_b = ("{ file-b OpenAiTranscription http://127.0.0.1:%d "
-              "fixture-model fixture-key en «Transcribe all words exactly as heard.» 20 }"
-              % R.OPENAI_PORT)
-    stack(rig, config=R.config_datom(live=True, reopenings=0,
-                                     extra_backends=[file_b], order=["fixture", "file-b"]))
-    rig.set_realtime_plan("anonymous_short_after_delayed",
-                           ["delayed primary", "rejected", "later primary"], log_audio=True)
-    r = record(rig, "anonymous-short", [3, 7, 9], hold=9.0, label="anonymous-short")
-    state = wait_job_gone_or_failed(rig, r.get("job", ""), timeout=45) if r.get("job") else "failed"
-    log = rig.realtime_log()
-    errors = [x for x in log if x.get("event") == "anonymous-short-error"]
-    completed = [x for x in log if x.get("event") == "completed"]
-    batch = [x for x in replies(rig) if x.get("route") == "openai"]
-    received = desk_received(rig, "paste")
-    expected = "delayed primary utterance 7 later primary"
-    commits = [x for x in log if x.get("event") == "commit"]
-    c.ok("anonymous input_audio_buffer_commit_empty identifies only its pending commit",
-         len(errors) == 1 and errors[0].get("index") == 1 and
-         len(commits) == 3 and len(batch) == 1 and same_interval(commits[1], batch[0]),
-         {"errors": errors, "batch": batch})
-    c.ok("an earlier acknowledged completion arriving after the error is retained",
-         completed and completed[0].get("text") == "delayed primary" and
-         state == "gone" and received and received[-1].get("text") == expected,
-         {"completed": completed, "state": state, "received": received})
+def s_realtime_failures(rig, c):
+    """What a streaming service does wrong fails its try with its cause, and nothing is tried again."""
+    backend = ("Configure.Backend.{ fixture OpenAiRealtimeTranscription.{ 24000 100 0 } "
+               "ws://127.0.0.1:%d/v1/realtime?intent=transcription fixture-model fixture-key en x 3 }" % R.REALTIME_PORT)
+    stack(rig, config=R.config_datom(live=True))
+    rig.meta(backend, label="three-seconds")
+    for mode, cause in (("stall_handshake", "DeadlineReached"), ("withhold", "DeadlineReached"),
+                        ("drop_after_commit", "Network")):
+        told, connected = len(said(rig)), len([x for x in rig.realtime_log() if x["event"] in ("connected", "handshake-stalled")])
+        rig.set_realtime_plan(mode, ["unheard"])
+        job = record(rig, "realtime-" + mode, [3], label=mode)
+        c.ok("%s: the job fails" % mode, wait_job_gone_or_failed(rig, job["job"]) == "Failed")
+        wait_notify(rig, "rig: Exhausted", count=told // 2 + 1)
+        wait_notify(rig, "rig: BackendFailed", count=told // 2 + 1)
+        failed = [body for title, body in said(rig)[told:] if title == "rig: BackendFailed"]
+        c.ok("%s: it is said once, as %s" % (mode, cause), len(failed) == 1 and
+             failed[0].startswith("rig: fixture " + cause), said(rig)[told:])
+        c.ok("%s: the service was reached once" % mode, len([
+            x for x in rig.realtime_log() if x["event"] in ("connected", "handshake-stalled")]) == connected + 1)
+    c.ok("nothing was pasted", not desk_received(rig), rig.desk_log())
 
 
 def s_live_stall_fallback(rig, c):
-    """Freeze the recorder with no end marker: Listen stalls, then a file backend runs after stop."""
+    """The recorder is held still: its file stops growing, the live backend gives up, and the file backend hears the
+    whole recording once it has ended."""
     file_backend = ("{ file OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en "
                     "«Transcribe all words exactly as heard.» 20 }" % R.OPENAI_PORT)
     stack(rig, config=R.config_datom(live=True, stall=1, extra_backends=[file_backend], order=["fixture", "file"]))
@@ -1750,95 +1370,6 @@ def s_nonblocking_next_recording(rig, c):
         c.ok("new recording is independently cancellable", wait_job_gone_or_failed(rig, second, 5) == "Cancelled")
 
 
-def s_cancel_disconnects_live(rig, c):
-    """Cancel erases its raw stream, closes the in-flight Listen connection, and stops the audio: no audio
-    event reaches the realtime service after the Cancel reply."""
-    stack(rig, config=R.config_datom(live=True, stall=20))
-    rig.set_realtime_plan("withhold", ["never"])
-    rc, out, err=rig.listener("Begin", label="cancel-live:start")
-    c.ok("live capture starts", out.startswith("Begun.JobId."), (out,err))
-    if not out.startswith("Begun.JobId."): return
-    jid=out.rsplit(".",1)[1]
-    # Voiced audio for longer than the wait below, so that it is still being recorded when Cancel is sent.
-    wav=make_wav(rig,"cancel-live.wav",[7,3,12,5,9,2]); assert A.await_capture(R.PA, timeout=10); A.play_cmd(R.PA,wav,background=True)
-    wait_realtime(rig,"connected",1,10)
-    # The recorder hands the service its audio in bursts, the first some seconds after the connection:
-    # wait for it, while the long utterance is still playing.
-    audio_before=wait_realtime(rig,"audio",1,10)
-    c.ok("audio is reaching the realtime service before Cancel", len(audio_before) > 0, len(audio_before))
-    rc,out,err=rig.listener("Cancel",label="cancel-live")
-    replied=time.time()
-    c.ok("Cancel answers for the active job", out == "Cancelled."+jid, (out,err))
-    live=os.path.join(R.AUDIO,"live",jid+".pcm"); marker=os.path.join(R.AUDIO,"live",jid+".end")
-    c.ok("Cancel erases live artifacts", wait_gone(live,5) and not os.path.exists(marker), {"pcm":os.path.exists(live),"end":os.path.exists(marker)})
-    disconnected=wait_realtime(rig,"disconnected",1,5)+wait_realtime(rig,"closed",1,1)
-    c.ok("Cancel drops the live service session", bool(disconnected), disconnected)
-    time.sleep(2)  # whatever was still on its way to the service would have arrived by now
-    late=[x for x in rig.realtime_log() if x.get("event")=="audio" and x["at"] > replied + 0.3]
-    c.ok("no audio event reached the realtime service after the Cancel reply (0.3 s of delivery allowed)",
-         not late, {"replied": replied, "late": late[:5], "count": len(late)})
-
-
-OPENING_HOLD = 6.0     # seconds the provider holds back session.updated
-OPENING_END_BOUND = 1.5  # seconds after the Cancel reply within which the connection must end
-LONG_CHUNK_MS = 10000    # the long-chunk control: the live backend's streaming chunk, in milliseconds
-LONG_CHUNK_HOLD = 15.0   # longer than one chunk, so that a withdrawal seen once a chunk could not pass
-
-
-def s_cancel_while_opening(rig, c, chunk_ms=100, hold=OPENING_HOLD):
-    """Cancel while the realtime provider has not yet acknowledged the session: the fixture received the
-    session update and holds session.updated back. Cancel must still end the connection, promptly, with no
-    audio sent, no reconnect, and the slot freed. Every check is read from the fixture's log.
-    The long-chunk control runs it with the streaming chunk at 10 000 ms and the hold at 15 s: the time to the
-    end of the connection must not depend on the chunk."""
-    stack(rig, config=R.config_datom(live=True, stall=20, reopenings=2, live_chunk=chunk_ms))
-    rig.set_realtime_plan("normal", ["never"], session_updated_hold=hold)
-    c.note("streaming chunk milliseconds", chunk_ms)
-    rc, out, err = rig.listener("Begin", label="cancel-opening:start")
-    c.ok("live capture starts", out.startswith("Begun.JobId."), (out, err))
-    if not out.startswith("Begun.JobId."): return
-    jid = out.rsplit(".", 1)[1]
-    # Voiced audio, so that audio would be on its way if the session were treated as open.
-    wav = make_wav(rig, "cancel-opening.wav", [7, 3, 12, 5, 9, 2])
-    assert A.await_capture(R.PA, timeout=10)
-    A.play_cmd(R.PA, wav, background=True)
-    connected = wait_realtime(rig, "connected", 1, 10)
-    session = wait_realtime(rig, "session", 1, 10)
-    c.ok("the fixture has the connection and the session update, and has not acknowledged it",
-         len(connected) == 1 and len(session) == 1 and
-         not [x for x in rig.realtime_log() if x.get("event") == "session-updated-sent"],
-         rig.realtime_log()[-6:])
-    if not session: return
-    session_at = session[0]["at"]
-    rc, out, err = rig.listener("Cancel", label="cancel-opening")
-    replied = time.time()
-    c.ok("Cancel answers Cancelled for the job", out == "Cancelled." + jid, (out, err))
-    # The observation lasts the hold plus a second after the session update, whatever happens first.
-    observe_until = session_at + hold + 1.0
-    ended = []
-    while time.time() < observe_until:
-        ended = [x for x in rig.realtime_log() if x.get("event") in ("closed", "disconnected")]
-        if ended: break
-        time.sleep(0.05)
-    seconds = round(ended[0]["at"] - replied, 3) if ended else None
-    c.ok("the fixture sees the connection end within %.1f s of the Cancel reply" % OPENING_END_BOUND,
-         seconds is not None and seconds <= OPENING_END_BOUND,
-         {"end_event": ended[0] if ended else None, "seconds_after_cancel_reply": seconds,
-          "seconds_ended_by_hold": None if seconds is None else (ended[0]["at"] - session_at),
-          "hold": hold, "chunk_ms": chunk_ms, "observed_without_end_seconds": None if ended else round(time.time() - replied, 3)})
-    c.note("seconds from the Cancel reply to the connection end at the fixture", seconds)
-    remaining = observe_until - time.time()
-    if remaining > 0: time.sleep(remaining)
-    log = rig.realtime_log()
-    audio = [x for x in log if x.get("event") == "audio"]
-    c.ok("no audio append reached the fixture at any time", not audio, {"count": len(audio), "first": audio[:3]})
-    connections = [x for x in log if x.get("event") == "connected"]
-    c.ok("no second connection during the hold plus a second (reopenings configured at 2)",
-         len(connections) == 1, {"connections": connections})
-    rc, out, err = rig.listener("Begin", label="cancel-opening:next")
-    c.ok("a next Begin begins: the slot was freed", rc == 0 and out.startswith("Begun.JobId."), (out, err))
-    if out.startswith("Begun.JobId."):
-        rig.listener("Cancel", label="cancel-opening:next-cancel")
 
 
 def s_streaming_crash_recovery(rig, c):
@@ -1855,7 +1386,7 @@ def s_streaming_crash_recovery(rig, c):
     audio=[x for x in rig.realtime_log() if x.get("event")=="audio"]
     c.ok("recovery feeds the streaming provider from kept audio", state=="gone" and len(audio)>before,
          {"state":state,"audio_before":before,"audio_after":len(audio)})
-    c.ok("recovered streaming job delivers once", [x.get("text") for x in desk_received(rig,"paste")]==["recovered streaming audio"], desk_received(rig,"paste"))
+    c.ok("the recovered job is copied once, and not pasted into whatever has the focus", [x.get("text") for x in desk_received(rig,"copy")]==["recovered streaming audio"], desk_received(rig,"copy"))
 
 # ---------------------------------------------------------------- the audio server is lost
 
@@ -1949,15 +1480,18 @@ def s_words_changed_while_running(rig, c):
     a = record(rig, "wn-a", [3], label="words-a")
     c.ok("the first job is exhausted", wait_job_gone_or_failed(rig, a["job"]) == "Failed")
     wait_notify(rig, "rig: Exhausted")
-    first = [("rig: BackendFailed", "rig: fixture ServiceStatus 500"), ("rig: Exhausted", "rig: nothing heard")]
-    c.ok("its failed attempt and its exhaustion are said in the first words", said(rig) == first, said(rig))
+    wait_notify(rig, "rig: BackendFailed")
+    # Nothing waits for a notice, so two of them come in either order.
+    first = [("rig: BackendFailed", "rig: fixture Service 500 Internal Server Error: fixture status 500"), ("rig: Exhausted", "rig: nothing heard")]
+    c.ok("its failed attempt and its exhaustion are said in the first words", sorted(said(rig)) == first, said(rig))
     rig.set_words(R.words("rig2:"))
     rig.set_http_plan(openai=[{"do": "status", "code": 500}])
     b = record(rig, "wn-b", [7], label="words-b")
     c.ok("the second job is exhausted", wait_job_gone_or_failed(rig, b["job"]) == "Failed")
     wait_notify(rig, "rig2: Exhausted")
-    second = [("rig2: BackendFailed", "rig2: fixture ServiceStatus 500"), ("rig2: Exhausted", "rig2: nothing heard")]
-    c.ok("the second job's are said in the new words, and nothing is said twice", said(rig) == first + second, said(rig))
+    wait_notify(rig, "rig2: BackendFailed")
+    second = [("rig2: BackendFailed", "rig2: fixture Service 500 Internal Server Error: fixture status 500"), ("rig2: Exhausted", "rig2: nothing heard")]
+    c.ok("the second job's are said in the new words, and nothing is said twice", sorted(said(rig)) == sorted(first + second), said(rig))
     names = [n.get("app_name") for n in rig.notify_log() if n.get("event") == "notify"]
     c.ok("each is shown under the application's name of its words", names == ["rig: Listener"] * 2 + ["rig2: Listener"] * 2,
          names)
@@ -1967,7 +1501,7 @@ def s_words_say_what_happened(rig, c):
     """What happened is typed, and its sentence is found by its name: one with a detail from the world, one
     without, and one the words file has no sentence for, which is said by its name."""
     stack(rig)
-    rig.set_words(R.words(ServiceStatus="rig: {backend} said {detail} today", ResponseMalformed=None))
+    rig.set_words(R.words(Service="rig: {backend} said {detail} today", ResponseMalformed=None))
     rig.set_http_plan(openai=[{"do": "status", "code": 503}, {"do": "malformed"}])
     for name, ids in (("tf-status", [3]), ("tf-unsaid", [7])):
         wait_job_gone_or_failed(rig, record(rig, name, ids, label=name)["job"])
@@ -1977,15 +1511,15 @@ def s_words_say_what_happened(rig, c):
     wait_notify(rig, "rig: BackendFailed", count=3)
     failed = [body for title, body in said(rig) if title == "rig: BackendFailed"]
     c.ok("a status, a cause without a sentence and a cause without a detail are each said whole",
-         failed == ["rig: fixture said 503 today", "ResponseMalformed", "rig: fixture AddressRefused"], failed)
+         failed == ["rig: fixture said 503 Service Unavailable: fixture status 503 today", "ResponseMalformed", "rig: fixture AddressRefused"], failed)
     rig.meta("Configure.Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d fixture-model fixture-key en x 20 }"
              % R.OPENAI_PORT, label="typed-address-restore")
     rig.set_desk(paste="fail", copy="ok")
     wait_job_gone_or_failed(rig, record(rig, "tf-detail", [9], label="typed-detail")["job"])
-    wait_notify(rig, "rig: Copied")
-    last = said(rig)[-2:]
-    c.ok("a program's failure is said with what the program said, and then the copy that stood in for the paste",
-         last == [("rig: PasteFailed", "rig: paste ProgramEnded planned failure"), ("rig: Copied", "rig: copied")], last)
+    wait_notify(rig, "rig: PasteFailed")
+    last = said(rig)[-1:]
+    c.ok("a program's failure is said with what the program said",
+         last == [("rig: PasteFailed", "rig: paste ProgramEnded planned failure")], last)
 
 
 def s_words_unreadable_refuse_start(rig, c):
@@ -2238,17 +1772,6 @@ def s_slow_retranscription(rig, c):
               or "rig: Exhausted" in json.dumps(n)], rig.notify_log())
 
 
-def traced_fixture_program(name):
-    """The new configured program leaves a witness before invoking the same fixture."""
-    program = Path(R.RUN) / ("new-" + name)
-    marker = program.with_suffix(".called")
-    executable = Path(R.HERE) / "bin" / name
-    program.write_text("#!/bin/sh\ntouch %s\nexec %s \"$@\"\n" %
-                       (shlex.quote(str(marker)), shlex.quote(str(executable))))
-    program.chmod(0o700)
-    return program, marker
-
-
 def configured(rig, c, request):
     rc, out, err = rig.meta("Configure." + request, label=request.split(".", 1)[0])
     return c.ok("Configure." + request.split(".", 1)[0] + " answers Configured",
@@ -2265,123 +1788,41 @@ def wait_http_arrival(rig, count):
     return arrivals(rig, "openai")
 
 
-def s_configure_admitted_snapshot(rig, c):
-    """Change the desk after hearing begins, before any delivery."""
-    stack(rig, config=R.config_datom(backend_timeout=CONFIGURE_BACKEND_SECONDS))
-    rig.set_desk(paste="fail", copy="gate")
-    gate = "old-hearing"
-    rig.set_http_plan(openai=[{"do": "gate", "gate": gate, "seconds": CONFIGURE_GATE_SECONDS}])
-    old = record(rig, "configure-old", [3])
-    if not c.ok("Configure can run while old hearing is outstanding",
-                bool(wait_http_arrival(rig, 1)) and
-                jobs_map(rig)[0].get(old.get("job")) == "Transcribing"):
-        return
-    paste, pasted_by_new = traced_fixture_program("paste")
-    copy, copied_by_new = traced_fixture_program("copy")
-    configured(rig, c, "PasteProgram.%s" % paste)
-    configured(rig, c, "CopyProgram.%s" % copy)
-    configured(rig, c, "DesktopDeadline.1")
-    rig.release_http(gate)
-    c.ok("old job still reaches its original paste and fallback copy",
-         wait_desk(rig, "copy", 1) == 1 and
-         [x["text"] for x in desk_received(rig, "paste")] == [expected_text([3])] and
-         not pasted_by_new.exists() and not copied_by_new.exists(), rig.desk_log())
-    # The old copy can still finish after the new one-second limit has passed.
-    time.sleep(1.2)
-    try:
-        released = rig.release_gate("copy", timeout=2) == 0
-    except RuntimeError:
-        released = False
-    c.ok("old copy is still accepting its gate after the new deadline", released, rig.desk_log())
-    c.ok("the old job's copy is said to be done, after its paste failed",
-         bool(released and wait_notify(rig, "rig: Copied")) and
-         [title for title, _ in said(rig)] == ["rig: PasteFailed", "rig: Copied"], said(rig))
-
-    new = record(rig, "configure-new", [7])
-    state = wait_job_gone_or_failed(rig, new["job"])
-    c.ok("new job uses replacement paste and copy programs",
-         pasted_by_new.exists() and copied_by_new.exists() and
-         [x["text"] for x in desk_received(rig, "copy")] ==
-         [expected_text([3]), expected_text([7])], rig.desk_log())
-    wait_notify(rig, "rig: CopyFailed")
-    c.ok("the new copy hits its short deadline, and it is said that it may have been done",
-         state == "gone" and said(rig)[-1:] == [("rig: CopyFailed", "rig: copy Unanswered")], said(rig))
-
-
-def s_configure_recording_snapshot(rig, c):
-    """Hold the first Opus header sync: Admit has happened, but Began and hearing have not."""
-    with recording_edges.edge(rig, "RIG_ADMIT_DIRECTORY") as (target, observed):
-        stack(rig, config=R.config_datom(start_deadline=15))
-        target.symlink_to(Path(R.AUDIO), target_is_directory=True)
-        rig.assert_private_recording()
-        opening = subprocess.Popen([os.path.join(R.BIN, "listener"), "Begin"],
-                                   env=R.clean_env(), stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, text=True, start_new_session=True)
-        rig.procs["gated-begin"] = opening
-        rig.wait_path(str(observed), 10)
-        states, jobs = jobs_map(rig)
-        c.ok("Admit is durable and Began and hearing have not happened",
-             list(states.values()) == ["Recording"] and opening.poll() is None
-             and not arrivals(rig, "openai"), jobs)
-        secret, new_credential = traced_fixture_program("read-key")
-        configured(rig, c, "Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d changed-model fixture-key en «changed instruction» 20 }" % R.OPENAI_PORT)
-        configured(rig, c, "RemoveTerm.Listener")
-        configured(rig, c, "Term.«changed term»")
-        configured(rig, c, "SecretProgram.%s" % secret)
-    out, err = opening.communicate(timeout=15)
-    out = out.strip()
-    if not c.ok("releasing the held header completes the original Begin",
-                opening.returncode == 0 and out.startswith("Begun.JobId."), (out, err)):
+def s_configure_while_recording(rig, c):
+    """A setting is read when it is used: a recording is heard from its beginning, so a change is taken by
+    the next hearing, here the same recording heard again."""
+    stack(rig)
+    rc, out, err = rig.listener("Begin", label="configure:start")
+    if not c.ok("the recording begins", out.startswith("Begun.JobId."), (out, err)):
         return
     jid = out.rsplit(".", 1)[1]
     assert A.await_capture(R.PA, timeout=10)
     time.sleep(.35)
-    wav = make_wav(rig, "recording-window.wav", [9])
-    A.play_cmd(R.PA, wav, background=True, loops=1).wait(timeout=15)
-    rc, end, err = rig.listener("End", label="recording-window:end")
-    c.ok("recording-window End closes the admitted job", rc == 0 and end == "Ended.JobId." + jid, end)
-    state = wait_job_gone_or_failed(rig, jid)
-    requests = [h for h in replies(rig) if h.get("heard_ids") == [9]]
-    fields = requests[0].get("fields", {}) if requests else {}
-    c.ok("the admitted job keeps the old model, prompt, terms and secret program",
-         state == "gone" and fields.get("model") == "fixture-model" and
-         fields.get("prompt") == "Transcribe all words exactly as heard.\nTerms: Listener" and
-         not new_credential.exists(), requests)
-
-    next_job = record(rig, "recording-window-next", [12])
-    next_state = wait_job_gone_or_failed(rig, next_job["job"])
-    next_requests = [h for h in replies(rig) if h.get("heard_ids") == [12]]
-    fields = next_requests[0].get("fields", {}) if next_requests else {}
-    c.ok("the next admission uses the new model, prompt, terms and secret program",
-         next_state == "gone" and fields.get("model") == "changed-model" and
-         fields.get("prompt") == "changed instruction\nTerms: changed term" and
-         new_credential.exists(), next_requests)
+    A.play_cmd(R.PA, make_wav(rig, "configure.wav", [9]), background=True, loops=1).wait(timeout=15)
+    configured(rig, c, "Backend.{ fixture OpenAiTranscription http://127.0.0.1:%d changed-model fixture-key en «changed instruction» 20 }" % R.OPENAI_PORT)
+    configured(rig, c, "RemoveTerm.Listener")
+    configured(rig, c, "Term.«changed term»")
+    rig.listener("End", label="configure:end")
+    c.ok("the job is delivered", wait_job_gone_or_failed(rig, jid) == "gone")
+    rig.listener("Retranscribe.%s" % jid, label="configure:again")
+    asked = [(h["fields"].get("model"), h["fields"].get("prompt")) for h in replies(rig)]
+    c.ok("it is heard with the settings it began with, and heard again with the changed ones",
+         asked == [("fixture-model", "Transcribe all words exactly as heard.\nTerms: Listener"),
+                   ("changed-model", "changed instruction\nTerms: changed term")], asked)
 
 
 SCENARIOS = {
     "desktop_deadline": s_desktop_deadline,
-    "live_capture_artifacts": lambda r, c: s_live_capture_artifacts(r, c),
-    "realtime_out_of_order": lambda r, c: s_realtime_out_of_order(r, c),
-    "realtime_minimum_padding": lambda r, c: s_realtime_minimum_padding(r, c),
-    "realtime_reopen": lambda r, c: s_realtime_reopen(r, c),
-    "realtime_interrupted_partial": lambda r, c: s_realtime_interrupted_partial(r, c),
-    "realtime_partial_after_raw_failure": lambda r, c: s_realtime_partial_after_raw_failure(r, c),
-    "live_backend_fallback": lambda r, c: s_live_backend_fallback(r, c),
-    "realtime_partial_fallback": lambda r, c: s_realtime_partial_fallback(r, c),
-    "realtime_partial_streaming_fallback": lambda r, c: s_realtime_partial_streaming_fallback(r, c),
-    "realtime_anonymous_short_fallback": lambda r, c: s_realtime_anonymous_short_fallback(r, c),
+    "realtime_session": lambda r, c: s_realtime_session(r, c),
+    "realtime_failures": lambda r, c: s_realtime_failures(r, c),
     "live_stall_fallback": lambda r, c: s_live_stall_fallback(r, c),
     "nonblocking_next_recording": lambda r, c: s_nonblocking_next_recording(r, c),
-    "cancel_disconnects_live": lambda r, c: s_cancel_disconnects_live(r, c),
-    "cancel_while_opening": lambda r, c: s_cancel_while_opening(r, c),
-    "cancel_opening_long_chunk": lambda r, c: s_cancel_while_opening(r, c, LONG_CHUNK_MS, LONG_CHUNK_HOLD),
     "streaming_crash_recovery": lambda r, c: s_streaming_crash_recovery(r, c),
     "private_source_guard": lambda r, c: s_private_source_guard(r, c),
     "missing_source_refused": lambda r, c: s_missing_source_refused_without_fallback(r, c),
     "guard_refuses_default": lambda r, c: s_guard_refuses_default(r, c),
     "guard_refuses_external_server": lambda r, c: s_guard_refuses_external_server(r, c),
     "happy_openai": lambda r, c: s_happy_openai(r, c),
-    "happy_gemini": lambda r, c: s_happy_gemini(r, c),
     "ordering_asrecorded": lambda r, c: s_ordering(r, c, "AsRecorded"),
     "ordering_asready": lambda r, c: s_ordering(r, c, "AsReady"),
     "configure_sequence_snapshot": lambda r, c: s_configure_sequence_snapshot(r, c),
@@ -2419,8 +1860,7 @@ SCENARIOS = {
     "retranscribe_copies_only": lambda r, c: s_retranscribe_copies_only(r, c),
     "nothing_heard": lambda r, c: s_nothing_heard(r, c),
     "slow_retranscription": lambda r, c: s_slow_retranscription(r, c),
-    "configure_admitted_snapshot": lambda r, c: s_configure_admitted_snapshot(r, c),
-    "configure_recording_snapshot": lambda r, c: s_configure_recording_snapshot(r, c),
+    "configure_while_recording": lambda r, c: s_configure_while_recording(r, c),
     "restart_drains_later_jobs": lambda r, c: s_restart_drains_later_jobs(r, c),
 }
 

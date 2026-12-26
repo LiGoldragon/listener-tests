@@ -1,5 +1,15 @@
 # Upgrades
 
+## 0.10.0 — Listener 2.0.0: one file, one session, one text
+
+- Runtime rig: every scenario of a cut recording, a second raw file, a connection opened again and
+  Gemini is gone, with `emission_probe` and `runtime/emissions/`. `realtime_session`,
+  `realtime_failures` and `configure_while_recording` are new. A recovered job is looked for on the
+  copy program, and a failed paste is not looked for there.
+- **The Rust oracles in `tests/` do not compile against Listener 2.0.0 yet.** They are mended in
+  the next version, with the contracts it brings.
+
+
 ## 0.9.0 — Listener 1.9.0 on the new Ethos
 
 The pair greets with 413289054809589939 (public) and -424248907407963446

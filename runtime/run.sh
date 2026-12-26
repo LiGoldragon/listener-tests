@@ -30,18 +30,13 @@ trap 'rm -rf "$SOCK"' EXIT INT TERM
 export LISTENER_RIG_WORK="$LISTENER_RIG_ROOT" LISTENER_RIG_SOCK="$SOCK"
 
 if [ $# -eq 0 ]; then
-  set -- emission_sessions $("$PYTHON" -I "$HERE/rig/scenarios.py" --list)
+  set -- $("$PYTHON" -I "$HERE/rig/scenarios.py" --list)
 fi
 
 status=0
 for scenario do
-  if [ "$scenario" = emission_sessions ]; then
-    : "${EMISSION_PROBE:?set EMISSION_PROBE to the listener-tests emission_probe example executable}"
-    LISTENER_RIG_SCENARIO=emission_sessions "$PYTHON" -I "$HERE/emissions/direct.py" >"$LISTENER_RIG_ROOT/emission_sessions.json" || status=1
-  else
-    "$PYTHON" -I "$HERE/rig/scenarios.py" "$scenario" || status=1
-  fi
+  "$PYTHON" -I "$HERE/rig/scenarios.py" "$scenario" || status=1
 done
 echo "work directory: $LISTENER_RIG_ROOT"
-echo "results: $LISTENER_RIG_ROOT/results.jsonl; direct emissions: $LISTENER_RIG_ROOT/emission_sessions.json"
+echo "results: $LISTENER_RIG_ROOT/results.jsonl"
 exit "$status"

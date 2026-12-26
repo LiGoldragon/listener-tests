@@ -82,7 +82,6 @@ def _loopback_port():
     candidate.close()
     return port
 OPENAI_PORT = _loopback_port()
-GEMINI_PORT = _loopback_port()
 REALTIME_PORT = _loopback_port()
 # A fixture key for the loopback services only; it is not a credential.
 KEY = "rig-dummy-key-not-a-credential"
@@ -215,8 +214,7 @@ class Rig:
         return log
 
     def start_http(self):
-        self.proc("http", [PY, "-I", os.path.join(HERE, "http_fixture.py"), str(OPENAI_PORT), str(GEMINI_PORT),
-                           FX], service_env())
+        self.proc("http", [PY, "-I", os.path.join(HERE, "http_fixture.py"), str(OPENAI_PORT), FX], service_env())
         for _ in range(100):
             try:
                 urllib.request.urlopen("http://127.0.0.1:%d/__control/log" % OPENAI_PORT, timeout=1).read()
@@ -292,9 +290,9 @@ class Rig:
         with urllib.request.urlopen(req, timeout=5) as reply:
             return reply.read().decode()
 
-    def set_http_plan(self, openai=None, gemini=None):
-        r = self.http_control("plan", {"openai": openai or [], "gemini": gemini or []})
-        self.receipt(event="http-plan", openai=openai or [], gemini=gemini or [], reply=r)
+    def set_http_plan(self, openai=None):
+        r = self.http_control("plan", {"openai": openai or []})
+        self.receipt(event="http-plan", openai=openai or [], reply=r)
         return r
 
     def release_http(self, gate):
@@ -669,14 +667,12 @@ class Rig:
 # happened and by its name, so a notification found in the notification fixture's log is matched to
 # the one sentence that made it.
 BACKEND_CAUSES = (
-    "KeyUnsupplied", "AudioUnreadable", "DeadlineReached", "AddressRefused", "ModelInvalid",
-    "ExchangeIncomplete", "ServiceStatus", "ResponseMalformed", "LiveUnsupported", "LiveAudioUnreadable",
-    "LiveAddressRefused", "LiveEventMalformed", "LiveDeadlineReached", "StreamStalled",
-    "ServiceClosedOpening", "ServiceClosedSegments", "SessionRejected", "Network", "Service",
-    "RuntimeUnbuilt", "NothingHeard", "Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
+    "KeyUnsupplied", "AudioUnreadable", "StreamStalled", "DeadlineReached", "AddressRefused", "Network", "Service",
+    "ServiceClosed", "ResponseMalformed", "RuntimeUnbuilt", "NothingHeard", "Unsubmitted", "Unadmitted", "Undecodable",
+    "Unanswered")
 DESKTOP_CAUSES = ("ProgramEnded", "Unsubmitted", "Unadmitted", "Undecodable", "Unanswered")
 INTERRUPTION_CAUSES = ("MicrophoneLost", "Unwritable", "Gap")
-DETAILED_CAUSES = ("ServiceStatus", "Network", "Service", "RuntimeUnbuilt", "ProgramEnded")
+DETAILED_CAUSES = ("KeyUnsupplied", "Network", "Service", "ServiceClosed", "RuntimeUnbuilt", "ProgramEnded")
 
 
 def words(prefix="rig:", **sentences):
@@ -697,7 +693,7 @@ def words(prefix="rig:", **sentences):
 def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=None,
                  delivery="Pasted", retranscription_delivery="Copied", sequence="AsRecorded",
                  audio_kept="Forever", text_kept="Forever",
-                 live=False, live_dir=None, stall=5, reopenings=3,
+                 live=False, stall=5,
                  start_deadline=2, desktop_deadline=5, live_shortest=0,
                  live_chunk=100, backend_timeout=20):
     protocol = ("OpenAiRealtimeTranscription.{ 24000 %d %d }" % (live_chunk, live_shortest) if live
@@ -712,14 +708,13 @@ def config_datom(audio_dir=AUDIO, openai_backend=True, extra_backends=(), order=
     server = "AudioServerAddress.unix:%s" % os.path.join(PA, "xdg", "pulse", "native")
     return (
         "{ [ %s ] [ %s ] %s %s %s %s %s [ Listener ] 32 %s 50 "
-        "%s %s %s %s %s { -50 600 30 « » } %d %d %d %d "
+        "%s %s %s %s %d %d %d "
         "{ %s Listener 48000 Mono 3840 15360 8 TwentyMilliseconds Voice Variable 5 Voice Automatic "
         "Disabled Disabled 0 2 SyncEachPage Interrupt 50 } }"
     ) % (" ".join(backends), " ".join(order_list), delivery, retranscription_delivery, sequence,
          audio_kept, text_kept,
          source, os.path.join(HERE, "bin", "paste"), os.path.join(HERE, "bin", "copy"),
-         os.path.join(HERE, "bin", "read-key"), audio_dir, live_dir or os.path.join(audio_dir, "live"),
-         stall, reopenings, start_deadline, desktop_deadline, server)
+         os.path.join(HERE, "bin", "read-key"), audio_dir, stall, start_deadline, desktop_deadline, server)
 
 
 def make_wav(name, ids):

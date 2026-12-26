@@ -1,6 +1,6 @@
 [package]
 name = "listener-tests"
-version = "0.9.0"
+version = "0.10.0"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -15,20 +15,20 @@ datom = ["dep:datom-codec", "listener-library/datom", "signal-listener/datom", "
 # The train: the pins of Listener's workspace (listener/Cargo.toml).
 nexus = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
 nexus-serving = { git = "https://github.com/LiGoldragon/nexus", rev = "ee666a19cf9897391101625e2974cb51cc4938f5", default-features = false }
-listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "ae36cba420148ed7ae48136b377462c511544b7b", default-features = false }
-signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev = "d7f74ed63c4dd9727a9756b19df278955f296060", default-features = false }
-meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "cec4f678206c5a4455816b8d395538ecd6e50a67", default-features = false }
+listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "9ad1b08be94b929bd6aa2239aafc18a7dce7af61", default-features = false }
+signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev = "861600e98deeec5a21d7324ca763ac3bbe41d948", default-features = false }
+meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "c09f5d6a374b8acef0cbba1b93e3b730653c8225", default-features = false }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
 shared-translator = { package = "translator", git = "https://github.com/LiGoldragon/translator", rev = "a14353a7a592263e852d9ad4f0af588da82e9b62", default-features = false }
-listener-wire = { git = "https://github.com/LiGoldragon/listener", rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6", default-features = false }
+listener-wire = { git = "https://github.com/LiGoldragon/listener", rev = "0f58e685325167547250308c2f90e19b3e83e114", default-features = false }
 matrix-engine = { git = "https://github.com/LiGoldragon/matrix-engine", rev = "5cae50a1ac58df32f19d6a9c846735ddef72321a" }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 tempfile = "3"
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await-macro", "channel", "io", "sink"] }
 # listener-memory and listener-emission are one Listener source.
-listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6", default-features = false }
-listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "1aea7dcf126510d1bc985890d5e122fa3d059bf6", default-features = false }
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "0f58e685325167547250308c2f90e19b3e83e114", default-features = false }
+listener-emission = { git = "https://github.com/LiGoldragon/listener", rev = "0f58e685325167547250308c2f90e19b3e83e114", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"

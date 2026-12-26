@@ -8,7 +8,7 @@ Listener, the live Nexus, the real bus and the host audio graph are never addres
 ## One command
 
 ```sh
-PRIVATE_CAPTURE_CHECK=<path> EMISSION_PROBE=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh  # every scenario
+PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh  # every scenario
 PRIVATE_CAPTURE_CHECK=<path> LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh NAME...    # named scenarios
 ```
 
@@ -77,7 +77,7 @@ fresh loopback ports, so stale fixtures cannot satisfy another scenario's readin
 | --- | --- | --- |
 | The pair launcher, Nexus, Translator, `listener`, `listener-meta`, the Memory state machine, delivery claims, recovery | exercised | Built binaries, real processes, real sockets |
 | Capture and Opus encoding, the kept file | exercised for encoding | The source is the only monitor in a private PipeWire graph, not a microphone |
-| OpenAI and Gemini HTTP | client exercised | The service is a protocol-shaped loopback fixture |
+| OpenAI, HTTP and websocket | client exercised | The service is a protocol-shaped loopback fixture |
 | The transcription result | stand-in | The fixture decodes the uploaded Opus with an independent oracle and answers with the utterance ids |
 | The credential | stand-in | A program prints a fixed fixture key. It is not a credential |
 | Paste and copy | spawning and standard input exercised | The desktop is a sink that writes receipts; a gate holds it blocked on demand |
@@ -94,28 +94,16 @@ and the subscriber's frames. The rig never reads the store file.
 | --- | --- |
 | `private_source_guard`, `guard_refuses_default`, `guard_refuses_external_server` | The private graph and exact source/server are proven before recording; unsafe configurations fail closed without a capture |
 | `missing_source_refused` | A named source absent from the private graph is refused without falling through to hardware |
-| `live_capture_artifacts` | Synthetic source samples reach the live file unchanged, the end mark follows the last write, and kept Opus remains valid |
-| `realtime_out_of_order` | Real websocket commits may complete out of order but are joined in stream order; session configuration is exact |
-| `realtime_minimum_padding` | The configured provider minimum survives configuration, Matrix and the ordinary walk; the byte-level padding oracle is `emission_sessions` |
-| `realtime_reopen` | A dropped pending span is replayed byte-identically once after reconnect; a later distinct span remains distinct |
-| `realtime_interrupted_partial` | A provider closes after completing one span while recording continues; the completed prefix stays and the next backend follows only the remaining growing sound |
-| `realtime_partial_after_raw_failure` | After one live span completes, raw ENOSPC stalls that stream; completed text stays and the file backend receives only the suffix from kept Opus |
-| `realtime_partial_fallback` | Only a failed accepted span is retried; completed text and audio remain intact |
-| `realtime_partial_streaming_fallback` | A live fallback gets source samples, not the first adapter's padding |
-| `realtime_anonymous_short_fallback` | The provider's anonymous short-buffer refusal rejects only one commit |
-| `live_backend_fallback` | Live A fails mid-recording and live B catches up byte-identically from the stream's beginning before stop |
+| `realtime_session` | One recording over one websocket session: the sound arrives as it is recorded, one commit after its end, one text; the session's configuration is exact and a short recording is padded to the service's shortest |
+| `realtime_failures` | Each way a session can fail (refused, closed, broken, silent past its time, malformed) is said once by its cause; the audio is kept and no connection is opened again |
 | `live_stall_fallback` | A withheld live completion reaches its deadline and the completed-file backend succeeds without partial live text |
 | `nonblocking_next_recording` | A third press begins the next recording while the previous job is still hearing |
-| `cancel_disconnects_live`, `streaming_crash_recovery` | Cancel erases live artifacts, disconnects, and no audio event reaches the realtime service after the Cancel reply; Open recovers a crashed streaming recording from kept audio |
-| `cancel_while_opening` | Cancel while the provider has received the session update but held back `session.updated` (six seconds): the fixture sees the connection end within 1.5 s of the Cancel reply, no audio append, no reconnect, and the next Begin begins |
-| `cancel_opening_long_chunk` | `cancel_while_opening` with the live backend's streaming chunk at 10 000 ms and the provider's hold at 15 s: the fixture sees the connection end within 1.5 s of the Cancel reply (the measured time is in the detail), no audio append, no reconnect, and the next Begin begins; a withdrawal seen once a chunk fails it (Listener 1.3.3: 9.6 s) |
-| `page_sync_writer`, `gated_finish`, `full_live_stream` | A normal-page or final sync does not block capture or the next job; raw and kept Opus stay whole, and injected live ENOSPC does not interrupt Opus or file fallback |
+| `streaming_crash_recovery` | Open recovers a crashed streaming recording from its kept audio and copies its text once |
+| `page_sync_writer`, `gated_finish` | A normal-page or final sync does not block capture or the next job; the kept Opus stays whole |
 | `happy_openai` | Begin and End, kept decodable Ogg Opus, one transcription request with the expected shape, persisted text, focused delivery once |
-| `happy_gemini` | Gemini request shape, key header, inline audio byte-identical to the kept file |
 | `ordering_asrecorded` | A second recording begins during the first transcription; AsRecorded delivers in recording order |
 | `ordering_asready` | Both recordings are delivered; readiness order is observed, not asserted |
-| `configure_recording_snapshot` | Hold an admitted job at its first Opus header sync, configure before Began, and verify provider fields and secret-program selection for the old and next job |
-| `configure_admitted_snapshot` | Configure while the first job is transcribing. The old paste-to-copy still finishes using the old programs and deadline; the next job uses the replacement programs, hits the shorter deadline and says the new words |
+| `configure_while_recording` | A recording is heard with the settings it began with; the same one heard again takes the changed ones |
 | `configure_sequence_snapshot` | An old AsRecorded job waits behind unfinished hearing even after Configure.Sequence.AsReady; a new AsReady job passes it; the old job drains once when eligible |
 | `blocker` | Jobs waiting behind an occupied claim drain in recording order once the blocker is released |
 | `failure` | Fallback after HTTP 500, exhaustion keeps audio and Retranscribe answers `Retranscribed.Transcribed.{ text Copied }` and copies the text, zero candidates (`Retranscribed.Untranscribed.[]`), non-loopback HTTP refused, malformed reply, missing credential |
@@ -143,14 +131,13 @@ and the subscriber's frames. The rig never reads the store file.
 | `repeated_restart` | Three Open cycles on an idle store, after the Nexus is killed, after the Translator is killed and after the launcher is told to end (TERM), each start replacing the sockets the last pair left: no replay, history intact |
 | `unsubmitted` | The Translator is killed while a recording runs (the launcher stops the Nexus with it): with the pair down a read-only request reaches nothing; once the pair is started again, Open recovers the recording from its kept audio and delivers it once |
 | `failure_limits` | A backend slower than its timeout fails; a redirect is not followed |
-| `delivery_modes` | Paste failure falls back to copy; Copied uses only copy; Kept makes no desktop effect and the text stays recallable |
+| `delivery_modes` | A failed paste is said and kept, and not copied; Copied uses only copy; Kept makes no desktop effect and the text stays recallable |
 | `refusals` | Typed refusals (unknown backend, no backend, nothing kept, no such job, invalid value) with no effect |
 | `begin_while_recording_end_when_idle` | Listener 2.2.0: `End` with nothing recording answers `Ended.Unchanged` and leaves no job; `Begin` and `BeginCustom` while a job records answer `Begun.Unchanged` and `CustomBegun.Unchanged`, start no job and leave the first recording going (both its utterances reach the kept audio); `End` then answers `Ended.JobId.<id>` of that first job, which is delivered once; a further `End` answers `Ended.Unchanged` |
 | `levels_stream` | Listener 2.2.0: `Levels` opened during a recording with sound playing answers `Level.Opened.<n>` and then at least three `Level.Changed.<n>` lines, one every configured level interval (50 ms in the rig), some with n above 0, none above 1000 |
 | `retranscribe_copies_only` | Listener 1.5.0: a job delivered by paste is retranscribed; `Retranscribe` answers when the job settles, `Retranscribed.Transcribed.{ text Copied }` (the rig's `RetranscriptionDelivery` is `Copied`); the text reaches the copy program once, the paste program is not run for it, the copy notice is shown, the job goes Transcribing again and ends Delivered (the subscriber's frames); `Configure.RetranscriptionDelivery.Pasted` then makes the next retranscription a paste, answered `… Pasted }` |
 | `nothing_heard` | Listener 1.5.0: a backend answers with an empty text (`{"do":"empty"}` in the HTTP fixture): a fresh dictation ends Failed, the failed try is notified as `rig: fixture NothingHeard`, exhaustion is notified, nothing is pasted or copied and the audio is kept; `Retranscribe` of that job answers `Retranscribed.Untranscribed.[ { fixture Failure.NothingHeard } ]`; once the service hears words the next retranscription answers `Transcribed` and is copied alone |
 | `slow_retranscription` | Listener 1.5.0: the fixture backend answers a retranscription only 80 s after it is asked, past the rig's admission deadline (the 70 s frame deadline of the pair launcher; the backend's own timeout is 160 s here). With Listener 1.5.0 the answer still arrives, after about 80 s, and no try fails on the way. The checks hold whatever the client sees: the Listener answers `Jobs` meanwhile with the job Transcribing, the client returns, the backend is asked once, and the job ends Delivered by copy alone, once. What the client saw (the answer, when, or its failure) is the scenario's observation `what the client saw of the slow Retranscribe` |
-| `emission_sessions` | Run by `emissions/direct.py`, not by `scenarios.py`: the pair is started with only the realtime fixture, and the probe sends `Hear` emissions of a running recording straight to `listener-translator.sock`. It judges reopen with identical replay, out-of-order completions joined in stream order, exact minimum padding of the final short span, a silent tail not sent, the stall and deadline failures, a dropped caller closing the provider connection, a stalled handshake, a whole silent span sent nowhere, missing audio, and a missing directory (`missing_directory`: a hearing whose live directory does not exist, a fresh path under the probe's own private root, never created: it must answer `FAILURE\tLiveAudioUnreadable`, exit 3, within 1.0 s, with no new `connected` row in the realtime fixture's log; Listener 1.3.4 answered `StreamStalled` after the stall with one connection). Its observations, the measured seconds and connection count of `missing_directory` among them, are in `emission_sessions.json` |
 
 ## Isolation
 
@@ -165,21 +152,13 @@ fixture ports are assigned afresh by the kernel.
 
 ## Limits
 
-The rig does not exercise a real microphone, the real desktop, real OpenAI or Gemini services,
+The rig does not exercise a real microphone, the real desktop, a real OpenAI service,
 real unplug or sleep, power loss, or long runs. Those need a consented trial and are not part of
 this command.
 
-Build the independent sender with `cargo build --features datom --examples` in this test
-repository. For the full suite, set `EMISSION_PROBE` to that executable. The probe is given the
-translator's socket (`EMISSION_SOCKET`), the lane timeout (`EMISSION_TIMEOUT_SECONDS`, set in
-`emissions/direct.py`) and the frame capacity (`EMISSION_FRAME_CAPACITY`, the rig's
-`FRAME_CAPACITY_BYTES`) beside the fields of its hearing. Also
-set `PRIVATE_CAPTURE_CHECK` to the sibling `private_capture` executable: the recording
-preflight decodes the actual meta reply and checks its typed server and source. To
-run only its loopback session checks, name `emission_sessions` on the same
-command. This case sends its emissions directly to the real translator of a pair: no recording
-or audio server is opened. Its observations are in `emission_sessions.json`; for
-`missing_directory` they are `missing_directory` (exit and answer) and `missing_directory_oracle`
-(`answered_seconds`, the seconds from starting the probe to its answer; `new_connections`, the
-fixture's new `connected` rows; `directory_still_absent`). The missing_audio case keeps its own shape:
-the directory exists, the stream does not.
+`cargo build --features datom --examples` in this repository builds `private_capture`, which
+`PRIVATE_CAPTURE_CHECK` names: the recording preflight has it decode the actual meta reply and check
+its typed server and source.
+
+A job a start recovers is copied, not pasted (the rig's `RetranscriptionDelivery`), so the recovery
+scenarios count the receipts of the copy program.

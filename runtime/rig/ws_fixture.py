@@ -77,7 +77,7 @@ def serve_client(c, addr, control, log, shared):
         mode=plan.get("mode","normal")
         append(log,{"event":"connected","connection":conn,"plan_connection":plan_conn,
                     "mode":mode,"path":lines[0],"authorization":True})
-        audio=bytearray(); commits=[]; first_held=None
+        audio=bytearray(); commits=[]
         while True:
             op,p=frame(c)
             if op==8: append(log,{"event":"closed","connection":conn,"commits":len(commits)}); return
@@ -111,64 +111,13 @@ def serve_client(c, addr, control, log, shared):
                         "sha256":hashlib.sha256(blob).hexdigest()}
                 if plan.get("log_audio"): commit["audio_base64"]=base64.b64encode(blob).decode()
                 append(log,commit)
-                # A plan may model a provider's documented minimum request size.
-                # This is deliberately a rejecting oracle: production must pad the
-                # final span in its provider adapter, never let this event occur.
-                minimum = int(plan.get("minimum_bytes", 0) or 0)
-                if minimum and len(blob) < minimum:
-                    append(log,{"event":"provider_rejected_short","connection":conn,
-                                "index":idx,"item_id":item,"bytes":len(blob),
-                                "minimum_bytes":minimum})
-                    if plan.get("reject_short", True):
-                        send(c,{"type":"error","error":{"code":"audio_too_short",
-                            "message":"audio span is shorter than provider minimum"}})
-                        continue
-                # OpenAI may reject a commit with its exact refusal code but no
-                # event_id. Keep an earlier acknowledged item outstanding to
-                # prove the adapter attributes only the sole unacknowledged
-                # commit, then continues collecting the earlier completion.
-                if mode=="anonymous_short_after_delayed" and idx==1:
-                    append(log,{"event":"anonymous-short-error","connection":conn,
-                                "index":idx,"item_id":item,"bytes":len(blob),
-                                "sha256":hashlib.sha256(blob).hexdigest()})
-                    send(c,{"type":"error","error":{"code":"input_audio_buffer_commit_empty",
-                        "message":"buffer too small"}})
-                    if first_held:
-                        send(c,first_held)
-                        append(log,{"event":"completed","connection":conn,
-                                    "item_id":first_held["item_id"],
-                                    "text":first_held["transcript"]})
-                        first_held=None
-                    continue
                 send(c,{"type":"input_audio_buffer.committed","item_id":item,"previous_item_id":None})
-                if int(plan.get("fail_index", -1)) == idx:
-                    append(log,{"event":"forced-span-failure","connection":conn,"index":idx,
-                                "item_id":item,"bytes":len(blob),"sha256":hashlib.sha256(blob).hexdigest()})
-                    send(c,{"type":"conversation.item.input_audio_transcription.failed",
-                            "item_id":item,"content_index":0,
-                            "error":{"code":"span_failed","message":"configured span failure"}})
-                    continue
                 if mode=="drop_after_commit" and plan_conn <= int(plan.get("drop_count",1)):
                     append(log,{"event":"forced-drop","connection":conn,"item_id":item}); return
                 if mode=="withhold": continue
                 texts=plan.get("transcripts",["fixture live transcript"]); text=texts[idx%len(texts)]
                 done={"type":"conversation.item.input_audio_transcription.completed","item_id":item,"content_index":0,"transcript":text}
-                if mode in ("out_of_order","anonymous_short_after_delayed") and idx==0: first_held=done
-                elif mode=="out_of_order" and idx==1:
-                    send(c,done); append(log,{"event":"completed","connection":conn,"item_id":item,"text":text})
-                    send(c,first_held); append(log,{"event":"completed","connection":conn,"item_id":first_held["item_id"],"text":first_held["transcript"]})
-                else:
-                    send(c,done); append(log,{"event":"completed","connection":conn,"item_id":item,"text":text})
-                    # Close only after one span is wholly acknowledged and
-                    # transcribed. With Reopenings=0 this is a session
-                    # interruption, not an item rejection: the Listener must
-                    # return the completed prefix and the first unconsumed
-                    # sample so the next backend can follow the growing file.
-                    if mode=="close_after_first_completion" and idx==0:
-                        append(log,{"event":"forced-drop-after-completion",
-                                    "connection":conn,"item_id":item,
-                                    "text":text})
-                        return
+                send(c,done); append(log,{"event":"completed","connection":conn,"item_id":item,"text":text})
     except (EOFError,ConnectionError,BrokenPipeError,ValueError,json.JSONDecodeError) as e:
         append(log,{"event":"disconnected","connection":conn,"error":type(e).__name__})
     finally:

@@ -1,4 +1,4 @@
-"""Observe a real recording worker stalled in final fdatasync or raw write(ENOSPC).
+"""Observe a real recording worker stalled in a page's or the final fdatasync.
 
 Only the isolated Nexus receives the interposer; the synthetic source, service and
 client do not. A watchdog bounds broken tests, never the asserted press latency.
@@ -6,7 +6,6 @@ client do not. A watchdog bounds broken tests, never the asserted press latency.
 from contextlib import contextmanager
 from pathlib import Path
 import os
-import shutil
 import subprocess
 import tempfile
 import time
@@ -68,44 +67,10 @@ def gated_finish(rig, c):
         rig.listener("Cancel", label="cancel new recording")
 
 
-def full_live_stream(rig, c):
-    from scenarios import stack, kept_audio, opus_check, wait_job_gone_or_failed, arrivals
-    file_backend = ("{ file OpenAiTranscription http://127.0.0.1:%d file-model fixture-key en "
-                    "«Return the fixture words.» 20 }" % R.OPENAI_PORT)
-    with edge(rig, "RIG_FULL_TARGET") as (target, observed):
-        stack(rig, config=R.config_datom(live=True, stall=1, extra_backends=[file_backend], order=["fixture","file"]))
-        rig.set_realtime_plan("withhold", ["unheard"])
-        job = start(rig, c, "raw ENOSPC")
-        pcm = Path(R.AUDIO) / "live" / (job + ".pcm")
-        rig.wait_path(str(pcm), 10)
-        target.symlink_to(pcm)
-        assert A.await_capture(R.PA, timeout=10)
-        wav = R.make_wav("enospc.wav", [9])
-        A.play_cmd(R.PA, wav)
-        rig.wait_path(str(observed), 10)
-        c.ok("raw write to the open stream returned ENOSPC", observed.is_file())
-        c.ok("batch service has not received an incomplete recording", not arrivals(rig,"openai"))
-        rc, out, err = rig.listener("End", label="stop after failed raw write")
-        c.ok("Opus capture remains active until explicit stop", rc == 0 and out == "Ended.JobId." + job, (out,err))
-        state = wait_job_gone_or_failed(rig,job,timeout=45)
-        decoded = opus_check(kept_audio(job))
-        c.ok("finished Opus contains the synthetic utterance", decoded.get("opusinfo_rc")==0 and decoded.get("ids")==[9], decoded)
-        c.ok("batch fallback heard the completed recording", state=="gone" and len(arrivals(rig,"openai"))==1, state)
-
-
 def _source_outputs():
     result = A.run_client(R.PA, "pactl", "list", "short", "source-outputs",
                           capture_output=True, text=True)
     return [line for line in result.stdout.splitlines() if line.strip()]
-
-
-def _raw_ids(raw, output):
-    """Decode the recorder's configured 48 kHz mono f32le stream independently."""
-    import fixture_audio as F
-    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-f", "f32le",
-                    "-ar", "48000", "-ac", "1", "-i", str(raw), str(output)],
-                   check=True)
-    return F.decode_file(str(output))
 
 
 def page_sync_writer(rig, c):
@@ -115,8 +80,7 @@ def page_sync_writer(rig, c):
     from scenarios import stack, opus_check, kept_audio, wait_job_gone_or_failed
 
     with edge(rig, "RIG_FINISH_TARGET") as (target, observed):
-        # The live listener is withheld so that its private PCM remains long
-        # enough to copy, but its provider cannot decide this recording's oracle.
+        # The service is withheld: it cannot decide this recording's oracle.
         stack(rig, config=R.config_datom(live=True, stall=30))
         rig.set_realtime_plan("withhold", ["unused"])
         first = start(rig, c, "page sync:first")
@@ -150,20 +114,6 @@ def page_sync_writer(rig, c):
         c.ok("independent witness hears the whole source while page sync is held",
              witness_audio.get("ids") == [3, 7, 12], witness_audio)
 
-        pcm = Path(R.AUDIO) / "live" / (first + ".pcm")
-        rig.wait_path(str(pcm), 10)
-        import wave
-        with wave.open(wav, "rb") as source:
-            expected = round(source.getnframes() / source.getframerate() * 48000) * 4
-        deadline = time.time() + 10
-        while time.time() < deadline and pcm.stat().st_size < expected:
-            time.sleep(.05)
-        raw_copy = Path(R.RUN) / "page-sync.f32le"
-        shutil.copyfile(pcm, raw_copy)
-        raw_audio = _raw_ids(raw_copy, Path(R.RUN) / "page-sync-raw.wav")
-        c.ok("raw live stream keeps the whole source while Opus sync is held",
-             raw_audio.get("ids") == [3, 7, 12], raw_audio)
-
         rc, out, err = rig.listener("End", label="page sync:first stop")
         c.ok("first stop answers before the blocked writer completes",
              rc == 0 and out == "Ended.JobId." + first, (rc, out, err))
@@ -192,6 +142,5 @@ def page_sync_writer(rig, c):
 
 SCENARIOS = {
     "gated_finish": gated_finish,
-    "full_live_stream": full_live_stream,
     "page_sync_writer": page_sync_writer,
 }

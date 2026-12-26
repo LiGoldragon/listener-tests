@@ -6,7 +6,7 @@ binary of its own so that no store test reopens a store beside a spawning thread
 sockets (`tests/greetings.rs`), and runtime scenarios that run the built Listener binaries end to end
 (`runtime/`).
 
-Version 0.9.0 tests Listener 1.9.0. The Listener's crates and its three contracts are pinned in
+Version 0.10.0 tests Listener 2.0.0. The Listener's crates and its three contracts are pinned in
 `Cargo.toml`, the contracts at the revs that Listener pins. UPGRADES.md lists every version.
 
 ## Store fixture
@@ -36,13 +36,8 @@ listener-library, signal-listener and meta-signal-listener git sources at local 
 ## Runtime scenarios
 
 ```sh
-PRIVATE_CAPTURE_CHECK=<private_capture> EMISSION_PROBE=<emission_probe> \
+PRIVATE_CAPTURE_CHECK=<private_capture> \
   LISTENER_BIN_DIR=<dir> PULSE_BIN_DIR=<dir> runtime/run.sh [NAME...]
 ```
-
-`emission_probe` sends one `Hear` emission, of a running recording, to the translator's public socket,
-`<runtime>/listener-translator.sock` (`EMISSION_SOCKET`), with the timeout in seconds
-(`EMISSION_TIMEOUT_SECONDS`) and the frame capacity in bytes (`EMISSION_FRAME_CAPACITY`) from
-its environment, beside the variables of the hearing itself.
 
 See `runtime/README.md` for the tools, the isolation, and what each scenario proves.
