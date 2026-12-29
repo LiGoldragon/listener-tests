@@ -1,6 +1,6 @@
 [package]
 name = "listener-tests"
-version = "0.13.1"
+version = "0.13.2"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -13,15 +13,15 @@ datom = ["dep:datom-codec", "listener-library/datom", "signal-listener/datom", "
 
 [dependencies]
 # The train: the pins of Listener's workspace (listener/Cargo.toml).
-listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "8c88c2220503027682c6ac2fb6e56972d2996966", default-features = false }
-signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev = "053c57cf08120959d7fd2bd832bd2b34be82e2d0", default-features = false }
-meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "ec0c2efa7307d8e3ce2691350c136b02f0abfedc", default-features = false }
+listener-library = { git = "https://github.com/LiGoldragon/listener-library", rev = "ffb31e11fe071f03555d10821dbbd9e9ab3aab55", default-features = false }
+signal-listener = { git = "https://github.com/LiGoldragon/signal-listener", rev = "e96eef9d7e5eaf00c52d63dfba7c7c84b2c2ea4a", default-features = false }
+meta-signal-listener = { git = "https://github.com/LiGoldragon/meta-signal-listener", rev = "4b71bddbd9c8de1d45b2d591b7abfdcdffd2370a", default-features = false }
 signal = { git = "https://github.com/LiGoldragon/signal", rev = "96e32521f36ea84992d21f12369a21605502f339", default-features = false }
 datom-codec = { git = "https://github.com/LiGoldragon/datom-codec", rev = "af2c61709a13ed0d6b1b708ad7ac230918fb415b", optional = true }
 rkyv = { version = "0.8", default-features = false, features = ["std", "bytecheck", "little_endian", "pointer_width_32", "unaligned"] }
 tempfile = "3"
 # The Listener under test.
-listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "356fbd12b327d20739db9e3c639d3397759a9452", default-features = false }
+listener-memory = { git = "https://github.com/LiGoldragon/listener", rev = "aac7d1750d03898297eb600094d610cbd4ed809f", default-features = false }
 
 [lints.rust]
 unsafe_code = "forbid"
