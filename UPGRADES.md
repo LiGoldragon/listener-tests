@@ -1,5 +1,11 @@
 # Upgrades
 
+## 0.13.1 — Listener 5.0.3 and its matching contracts
+
+- Pin Listener 5.0.3 with `listener-library` 0.13.1 (`8c88c22`), `signal-listener` 6.1.0 (`053c57c`), and
+  `meta-signal-listener` 6.1.0 (`ec0c2ef`), the same contract revisions as Listener.
+- The tests and runtime rig are unchanged. This repository has no local generator or generated Rust to rename.
+
 ## 0.13.0 — Listener 5.0.0: less behind the scenes
 
 - `partial_capture` and `streaming_crash_recovery`: the file of an interrupted recording is left as it is by the next
