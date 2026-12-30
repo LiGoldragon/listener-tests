@@ -1716,6 +1716,9 @@ if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
     import continuity
     sys.modules.setdefault("scenarios", sys.modules[__name__])
     SCENARIOS.update(continuity.SCENARIOS)
+if os.environ.get("LISTENER_RIG_AUDIT") == "1":
+    import audit_repair
+    SCENARIOS.update(audit_repair.SCENARIOS)
 
 
 def run(name):

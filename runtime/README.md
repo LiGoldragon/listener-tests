@@ -127,6 +127,18 @@ With the Listener 5.1.x prototype binaries, set `LISTENER_RIG_CONTINUITY=1` to u
 | `continuity_two_hours` | Two hours of generated Opus go through the real decoder and WebSocket client at a fixture rate, with sample-based rotation and then ten-minute pieces. Requires ffmpeg with libopus. This is not a two-hour live capture. |
 | `continuity_migrate_v7` | A private Matrix seeded using 5.0.4 opens and keeps its text, with no invented duration or failure cause. |
 
+## Audit repair scenarios (Listener 5.2)
+
+Set both `LISTENER_RIG_CONTINUITY=1` and `LISTENER_RIG_AUDIT=1` for the new words format.
+The played service tests compare full-page prefixes plus an unfinished next page at two sample rates,
+and exercise a blank audible piece, a wholly blank retry, matching repeated text and a clean retry.
+For the old-store and unreadable-store cases, `LISTENER_RIG_LEGACY_FIXTURES` names the root with
+`v5/listener.matrix`, `v6/listener.matrix` and the invented `audio/` those stores reference.
+Use fresh synthetic fixtures from the 1.9.0 audit writer, not his stores; the rig opens copies.
+Both formats must still contain the seeded `kept text`, `realtime` attempt with `Service.quota`
+and audio before the test. The audit binary creates v5 from its recorded layout, and v6 directly
+with the actual 1.9.0 memory implementation. The runner also tests text junk, empty and truncated stores.
+
 ## Isolation
 
 Sockets live in a fresh directory of mode 0700 under `LISTENER_RIG_SOCK_ROOT`, named `lr-*`, and

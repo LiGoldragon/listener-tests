@@ -296,7 +296,7 @@ dependencies = [
 
 [[package]]
 name = "listener-tests"
-version = "0.13.3"
+version = "0.13.4"
 dependencies = [
  "datom-codec",
  "listener-library",

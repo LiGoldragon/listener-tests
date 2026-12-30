@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.13.4 — The continuity audit
+
+Add played regressions for partial-page audio, suspect transcripts, direct and separate format-5 and format-6 opens, and byte-preserving refusal of damaged stores. The pinned Rust oracles are unchanged.
+
 ## 0.13.3 — Played continuity service
 
 The opt-in runtime scenarios exercise Listener 5.1.x prototype binaries against a private, scripted service. The Rust tests and capture safety oracle still use their Listener 5.0.4 and matching library pins.
