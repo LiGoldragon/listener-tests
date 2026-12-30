@@ -27,6 +27,7 @@ import audio_source as A  # noqa: E402
 import fixture_audio as F  # noqa: E402
 import recording_edges  # noqa: E402
 
+
 RESULTS = os.path.join(R.WORK, "results.jsonl")
 os.makedirs(R.WORK, exist_ok=True)
 os.environ["PULSE_BIN_DIR"] = R.PULSE_BIN
@@ -1711,6 +1712,10 @@ SCENARIOS = {
 }
 
 SCENARIOS.update(recording_edges.SCENARIOS)
+if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
+    import continuity
+    sys.modules.setdefault("scenarios", sys.modules[__name__])
+    SCENARIOS.update(continuity.SCENARIOS)
 
 
 def run(name):

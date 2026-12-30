@@ -116,6 +116,17 @@ and the subscriber's frames. The rig never reads the store file.
 | `translator_gone` | The Translator is killed while a recording runs: the recording goes on, the live hearing is lost, and the next backend of the `Order` hears it whole; it is pasted once |
 | `nexus_gone` | Without a Nexus a request is answered `Unsubmitted`; the next one is answered when it is back |
 
+## Continuity prototype scenarios
+
+With the Listener 5.1.x prototype binaries, set `LISTENER_RIG_CONTINUITY=1` to use the extended notice words and include these scenarios. Without the flag the rig uses the earlier words format and excludes them. Set `PRIVATE_CREATE_V7` to the `create_v7` binary from the same `cargo build --features datom --examples` command used for the capture oracle.
+
+| Scenario | Proves |
+| --- | --- |
+| `continuity_failure_and_retry` | A played refusal is logged, visible in the unified query during retry and retained after success and reopening; the retry exposes phase and transferred time while text is held. |
+| `continuity_live_handover` | Live sound crosses the handover with a delayed successor acknowledgement and a fixture ceiling; received PCM is compared byte-for-byte with a single uncut retry. One notice each for long capture and repeated Begin. |
+| `continuity_two_hours` | Two hours of generated Opus go through the real decoder and WebSocket client at a fixture rate, with sample-based rotation and then ten-minute pieces. Requires ffmpeg with libopus. This is not a two-hour live capture. |
+| `continuity_migrate_v7` | A private Matrix seeded using 5.0.4 opens and keeps its text, with no invented duration or failure cause. |
+
 ## Isolation
 
 Sockets live in a fresh directory of mode 0700 under `LISTENER_RIG_SOCK_ROOT`, named `lr-*`, and

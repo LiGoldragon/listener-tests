@@ -1,6 +1,6 @@
 [package]
 name = "listener-tests"
-version = "0.13.2"
+version = "0.13.3"
 edition = "2024"
 rust-version = "1.89"
 license = "MIT OR Apache-2.0"
@@ -30,4 +30,8 @@ dead_code = "warn"
 
 [[example]]
 name = "private_capture"
+required-features = ["datom"]
+
+[[example]]
+name = "create_v7"
 required-features = ["datom"]

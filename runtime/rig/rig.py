@@ -518,10 +518,14 @@ def words(prefix="rig:", **sentences):
         said.update({cause: text for cause, text in sentences.items() if cause in said})
         return "{ «%s %s» ⦃ %s ⦄ }" % (prefix, title, " ".join(
             "%s.«%s»" % (cause, text) for cause, text in said.items() if text is not None))
-    return "{ %s { «%s Copied» «%s copied» } %s %s %s }" % (
+    base = "%s { «%s Copied» «%s copied» } %s %s %s" % (
         told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix,
         told("NotPasted", CALL_CAUSES, "paste"), told("NotCopied", CALL_CAUSES, "copy"),
         told("RecordingInterrupted", INTERRUPTION_CAUSES, "recording"))
+    if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
+        base += (" { «%s RecordingLong» «%s recording long {seconds}» }"
+                 " { «%s AlreadyRecording» «%s already recording» }") % ((prefix,) * 4)
+    return "{ " + base + " }"
 
 
 def programs(**changed):

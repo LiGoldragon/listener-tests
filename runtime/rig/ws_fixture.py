@@ -45,9 +45,14 @@ def send(c,obj,op=1):
 
 def serve_client(c, addr, control, log, shared):
     conn=None
+    accepted_at=None
     try:
         data=b""
-        while b"\r\n\r\n" not in data: data += c.recv(4096)
+        while b"\r\n\r\n" not in data:
+            part = c.recv(4096)
+            if not part:
+                return
+            data += part
         lines=data.decode("latin1").split("\r\n"); headers={}
         for x in lines[1:]:
             if ":" in x:
@@ -75,10 +80,19 @@ def serve_client(c, addr, control, log, shared):
         connection_plans=base_plan.get("connection_plans", [])
         if plan_conn <= len(connection_plans): plan.update(connection_plans[plan_conn-1])
         mode=plan.get("mode","normal")
+        accepted_at = time.monotonic()
+        ceiling = plan.get("session_ceiling_seconds")
+        if ceiling is not None:
+            c.settimeout(float(ceiling))
         append(log,{"event":"connected","connection":conn,"plan_connection":plan_conn,
                     "mode":mode,"path":lines[0],"authorization":True})
-        audio=bytearray(); commits=[]
+        audio=bytearray(); commits=[]; session_bytes=0
         while True:
+            if ceiling is not None:
+                remaining = float(ceiling) - (time.monotonic() - accepted_at)
+                if remaining <= 0:
+                    raise TimeoutError()
+                c.settimeout(remaining)
             op,p=frame(c)
             if op==8: append(log,{"event":"closed","connection":conn,"commits":len(commits)}); return
             if op==9: send(c,p,10); continue
@@ -101,8 +115,13 @@ def serve_client(c, addr, control, log, shared):
                     t=threading.Timer(hold,acknowledge); t.daemon=True; t.start()
                 else:
                     send(c,{"type":"session.updated","session":{"type":"transcription"}})
+                    append(log,{"event":"session-updated-sent","connection":conn,"held":0})
             elif typ=="input_audio_buffer.append":
                 chunk=base64.b64decode(ev.get("audio","")); audio.extend(chunk)
+                session_bytes += len(chunk)
+                if session_bytes > plan.get("session_ceiling_bytes", float("inf")):
+                    append(log, {"event":"expired","connection":conn,"why":"sample ceiling"})
+                    return
                 append(log,{"event":"audio","connection":conn,"bytes":len(chunk),"sha256":hashlib.sha256(chunk).hexdigest()})
             elif typ=="input_audio_buffer.commit":
                 idx=len(commits); item="item-%d-%d"%(conn,idx); blob=bytes(audio); audio.clear(); commits.append(item)
@@ -114,10 +133,27 @@ def serve_client(c, addr, control, log, shared):
                 send(c,{"type":"input_audio_buffer.committed","item_id":item,"previous_item_id":None})
                 if mode=="drop_after_commit" and plan_conn <= int(plan.get("drop_count",1)):
                     append(log,{"event":"forced-drop","connection":conn,"item_id":item}); return
+                if mode=="error":
+                    send(c, {"type":"error","error":{"message":plan["message"]}})
+                    append(log,{"event":"refused","connection":conn,"item_id":item})
+                    continue
                 if mode=="withhold": continue
+                if plan.get("completion_gate"):
+                    gate = os.path.join(os.path.dirname(control), plan["completion_gate"])
+                    append(log,{"event":"completion-held","connection":conn,"item_id":item})
+                    deadline = time.monotonic() + 20
+                    while not os.path.exists(gate) and time.monotonic() < deadline:
+                        time.sleep(0.025)
+                    if not os.path.exists(gate):
+                        return
+                if plan.get("unrelated_completion"):
+                    send(c, {"type":"conversation.item.input_audio_transcription.completed",
+                             "item_id":"unrelated-item","transcript":"not these words"})
                 texts=plan.get("transcripts",["fixture live transcript"]); text=texts[idx%len(texts)]
                 done={"type":"conversation.item.input_audio_transcription.completed","item_id":item,"content_index":0,"transcript":text}
                 send(c,done); append(log,{"event":"completed","connection":conn,"item_id":item,"text":text})
+    except TimeoutError:
+        append(log,{"event":"expired","connection":conn,"why":"clock ceiling"})
     except (EOFError,ConnectionError,BrokenPipeError,ValueError,json.JSONDecodeError) as e:
         append(log,{"event":"disconnected","connection":conn,"error":type(e).__name__})
     finally:
