@@ -1,11 +1,12 @@
 """What he is told when a recording was cut, or none began: with made-up words and played services alone.
 
 Every scenario runs against Listener 5.3.2 too, where LISTENER_RIG_TOLD is not set: the checks that then
-fail are what 5.3.3 mends.
+fail are what 5.3.3 mends. On a full disk they are what 5.3.4 mends.
 """
 import os
 from pathlib import Path
 import signal
+import threading
 import time
 
 import audio_source as A
@@ -129,14 +130,31 @@ def begin_refused(rig, c):
     refused(rig, c, "no sound server", "NoMicrophone", "NoMicrophone")
 
 
-def begin_refused_full_disk(rig, c):
-    """No room is left. The place is a small disk of its own, mounted before the rig starts."""
-    from scenarios import record, said, stack, wait_job_gone_or_failed
-    stack(rig)
+def one_ends_both(rig):
+    """In the moment the Nexus ends, the Home's launcher ends the Translator, and its unit whatever the Translator
+    had started."""
+    nexus, translator = rig.nexus, rig.translator
+
+    def together():
+        nexus.wait()
+        translator.send_signal(signal.SIGSTOP)
+        started = [int(child) for task in Path("/proc/%d/task" % translator.pid).iterdir()
+                   for child in (task / "children").read_text().split()]
+        translator.kill()
+        for child in started:
+            os.kill(child, signal.SIGKILL)
+    threading.Thread(target=together, daemon=True).start()
+
+
+def small_disk():
+    """The place is a small disk of its own, mounted before the rig starts."""
     size = os.statvfs(R.STATE).f_blocks * os.statvfs(R.STATE).f_frsize
     if size > 64 << 20:
         raise RuntimeError("the place is no small disk: %d MiB" % (size >> 20))
-    rig.assert_private_recording()
+
+
+def fill():
+    """No room is left on it; what is returned gives the room back."""
     balloon = Path(R.STATE) / "balloon"
     handle = os.open(balloon, os.O_WRONLY | os.O_CREAT, 0o600)
     for piece in (65536, 4096):
@@ -146,25 +164,60 @@ def begin_refused_full_disk(rig, c):
         except OSError:
             pass
     os.close(handle)
-    answers = []
-    for press in range(3):
+    return balloon.unlink
+
+
+def begin_refused_full_disk(rig, c):
+    """No room is left, and he presses his key to begin; five times, for what is lost may be lost only now and then."""
+    from scenarios import record, said, stack, wait_job_gone_or_failed
+    stack(rig)
+    small_disk()
+    rig.assert_private_recording()
+    for turn in range(1, 6):
+        one_ends_both(rig)
+        room = fill()
         told = said(rig)
         rc, out, err = begin(rig)
-        answers.append(out)
         rig.wait_for(lambda: len(said(rig)) > len(told), timeout=5)
         time.sleep(0.5)
-        c.ok("press %d on the full disk: he is told, once" % (press + 1),
+        c.ok("press %d on the full disk: he is told, once" % turn,
              said(rig)[len(told):] == [not_begun("Unwritable")], (out, err, said(rig)[len(told):]))
-        lives = rig.nexus.poll() is None
-        c.note("the Nexus goes on", [lives, rig.log_tail("nexus", 300)])
-        if not lives:
-            break
-    c.note("the answers of the key", answers)
-    balloon.unlink()
-    if rig.nexus.poll() is not None:
-        both_again(rig)
+        c.note("the answer of the key, and the Nexus", [out, rig.nexus.poll(), rig.log_tail("nexus", 200)])
+        room()
+        if rig.nexus.poll() is not None:
+            both_again(rig)
     job = record(rig, "after", [5])
     c.ok("with room again his key begins", "error" not in job and wait_job_gone_or_failed(rig, job["job"]) == "gone", job)
+
+
+def recording_full_disk(rig, c):
+    """No room is left while he speaks."""
+    from scenarios import said, stack, wait_job_gone_or_failed
+    stack(rig, R.config_datom(live=True, backend_timeout=30))
+    small_disk()
+    rig.set_realtime_plan(ears=24000)
+    wav = os.path.join(R.RUN, "speech.wav")
+    W.write(wav, 24, 63)
+    jid = E.start(rig, c, "full")
+    assert A.await_capture(R.PA, timeout=10)
+    time.sleep(0.35)
+    one_ends_both(rig)
+    player = A.play_cmd(R.PA, wav, background=True)
+    time.sleep(6)
+    room = fill()
+    began = time.monotonic()
+    rig.wait_for(lambda: said(rig), timeout=12)
+    c.note("seconds from the full disk until he is told", round(time.monotonic() - began, 1))
+    c.ok("he is told, while he speaks on, that it records no more", player.poll() is None and said(rig)[:1]
+         == [("rig: RecordingInterrupted", "rig: recording Unwritable")], said(rig))
+    time.sleep(1)
+    room()
+    c.note("the Nexus", [rig.nexus.poll(), rig.log_tail("nexus", 300)])
+    if rig.nexus.poll() is not None:
+        both_again(rig)
+    player.wait(timeout=60)
+    c.ok("what was kept is transcribed", wait_job_gone_or_failed(rig, jid, timeout=60) == "gone")
+    c.note("all he was told", said(rig))
 
 
 SCENARIOS = {
@@ -174,3 +227,4 @@ SCENARIOS = {
 }
 if os.environ.get("LISTENER_RIG_SMALL_DISK") == "1":
     SCENARIOS["begin_refused_full_disk"] = begin_refused_full_disk
+    SCENARIOS["recording_full_disk"] = recording_full_disk

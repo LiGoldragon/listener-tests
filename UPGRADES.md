@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.15.1 — A full disk, as his Home meets it
+
+The two scenarios of a full disk end the Translator, and what it had started, in the moment the Nexus ends, as the launcher and the unit of the Home do; before, the Translator lived on and showed what the Home would have lost. `recording_full_disk` is new. Both are for Listener 5.3.4 and later.
+
 ## 0.15.0 — What he is told
 
 `LISTENER_RIG_LONG=1` also adds the scenarios of [what he is told](runtime/README.md#what-he-is-told): a recording that the end of the Nexus cut, and each refusal of a `Begin`. For Listener 5.3.3 and later set `LISTENER_RIG_TOLD=1` too, in every scenario: the words then have what is new in them. The pinned Rust oracles are unchanged.
