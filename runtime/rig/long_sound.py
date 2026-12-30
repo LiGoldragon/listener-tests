@@ -331,7 +331,8 @@ def upgrade(rig, c):
     from scenarios import record, stack, wait_job_gone_or_failed
     newer, older = R.BIN, R.require("LISTENER_RIG_OLDER_BIN")
     R.BIN = older
-    os.environ.pop("LISTENER_RIG_PARTS")
+    newer_words = {name: os.environ.pop(name) for name in ("LISTENER_RIG_PARTS", "LISTENER_RIG_TOLD")
+                   if name in os.environ}
     stack(rig, R.config_datom(live=True))
     C.settings(rig, c, pieces="Some.420")
     rig.set_realtime_plan(transcripts=["words of the older version"])
@@ -341,7 +342,7 @@ def upgrade(rig, c):
     rig.kill_nexus(signal.SIGTERM)
     rig.kill_translator(signal.SIGTERM)
     R.BIN = newer
-    os.environ["LISTENER_RIG_PARTS"] = "1"
+    os.environ.update(newer_words)
     rig.set_words(R.words())
     rig.start_translator()
     rig.tune()

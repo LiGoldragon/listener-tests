@@ -161,6 +161,16 @@ The sound is made of words that can be heard back (`rig/word_audio.py`): each is
 
 The disk is made slow by the `LD_PRELOAD` interposer of the recording edges, in the Nexus's environment alone.
 
+## What he is told
+
+The variables are those of the long sound. For Listener 5.3.3 and later set `LISTENER_RIG_TOLD=1` as well, in every scenario; without it they run against 5.3.2, and their failed checks are what 5.3.3 mends.
+
+| Scenario | Proves |
+| --- | --- |
+| `recording_cut_killed`, `recording_cut_ended` | The Nexus is killed, or ended, while he speaks, and both programs start again as in the Home: he is told so while he speaks on, once, and what was kept is transcribed. A recording he had ended himself is not called cut |
+| `begin_refused` | No service, a service that is not there, no such microphone, no writing, a sound server that stands still and one that is gone: his key is refused, he is told why, once, and no job is left. Then his key begins as before |
+| `begin_refused_full_disk` | The same with no room on the disk. Only with `LISTENER_RIG_SMALL_DISK=1`, and the scenario's `state` directory is a disk of its own of 64 MiB at most, mounted before the rig starts |
+
 ## Isolation
 
 Sockets live in a fresh directory of mode 0700 under `LISTENER_RIG_SOCK_ROOT`, named `lr-*`, and

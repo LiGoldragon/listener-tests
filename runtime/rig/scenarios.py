@@ -1735,7 +1735,9 @@ if os.environ.get("LISTENER_RIG_AUDIT") == "1":
     SCENARIOS.update(audit_repair.SCENARIOS)
 if os.environ.get("LISTENER_RIG_LONG") == "1":
     import long_sound
+    import notices
     SCENARIOS.update(long_sound.SCENARIOS)
+    SCENARIOS.update(notices.SCENARIOS)
 
 
 def run(name):

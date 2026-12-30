@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.15.0 — What he is told
+
+`LISTENER_RIG_LONG=1` also adds the scenarios of [what he is told](runtime/README.md#what-he-is-told): a recording that the end of the Nexus cut, and each refusal of a `Begin`. For Listener 5.3.3 and later set `LISTENER_RIG_TOLD=1` too, in every scenario: the words then have what is new in them. The pinned Rust oracles are unchanged.
+
 ## 0.14.1 — The kept file is heard by libopus
 
 The words of a kept file are counted from what libopus decodes, as a service has it. ffmpeg's own decoder blurred some 40 of 13,419 words that are whole.

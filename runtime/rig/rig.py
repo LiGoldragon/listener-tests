@@ -505,13 +505,21 @@ BACKEND_CAUSES = KEY_CAUSES + (
     "ServiceClosed", "ResponseMalformed", "RuntimeUnbuilt", "NothingHeard") + UNOBSERVED
 CALL_CAUSES = ("Untuned", "Unstarted", "Stopped", "TextNotTakenWhole", "FailedTool", "ProcessSignal") + UNOBSERVED
 INTERRUPTION_CAUSES = ("MicrophoneLost", "Unwritable", "Gap")
+NOT_BEGUN_CAUSES = ("NoBackend", "UnknownBackend", "NoMicrophone", "StartDeadline", "Unwritable")
 
 
 def parts():
     """Whether the Listener under test is 5.3 or later: long sound in parts, and what waits is bounded."""
     return os.environ.get("LISTENER_RIG_PARTS") == "1"
+
+
+def told_more():
+    """Whether it is 5.3.3 or later: a recording that a stop of the Nexus cut is told, and a refused Begin."""
+    return os.environ.get("LISTENER_RIG_TOLD") == "1"
+
+
 DETAILED_CAUSES = ("Unstarted", "Stopped", "FailedTool", "ProcessSignal", "Network", "Service", "ServiceClosed",
-                   "RuntimeUnbuilt")
+                   "RuntimeUnbuilt", "UnknownBackend", "StartDeadline")
 
 
 def words(prefix="rig:", **sentences):
@@ -526,12 +534,15 @@ def words(prefix="rig:", **sentences):
     base = "%s { «%s Copied» «%s copied» } %s %s %s" % (
         told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix,
         told("NotPasted", CALL_CAUSES, "paste"), told("NotCopied", CALL_CAUSES, "copy"),
-        told("RecordingInterrupted", INTERRUPTION_CAUSES + (("DiskSlow",) if parts() else ()), "recording"))
+        told("RecordingInterrupted", INTERRUPTION_CAUSES + (("DiskSlow",) if parts() else ())
+             + (("ListenerStopped",) if told_more() else ()), "recording"))
     if parts():
         base += " { «%s SoundWaiting» «%s sound waiting» }" % (prefix, prefix)
     if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
         base += (" { «%s RecordingLong» «%s recording long {seconds}» }"
                  " { «%s AlreadyRecording» «%s already recording» }") % ((prefix,) * 4)
+    if told_more():
+        base += " " + told("NotBegun", NOT_BEGUN_CAUSES, "not begun")
     if os.environ.get("LISTENER_RIG_AUDIT") == "1":
         base += " " + told("Suspect", ("EmptyPiece", "RepeatedPhrase"), "transcript") + " { 6 12 }"
         base += " { «%s Listener did not start» «{store} is truncated. Restore a complete backup.» } 5" % prefix
