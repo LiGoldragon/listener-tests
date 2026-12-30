@@ -79,7 +79,7 @@ def live_handover(rig, c):
     setup(rig, c, R.config_datom(live=True))
     settings(rig, c, notice="Some.1", rotation="Some.2")
     rig.set_realtime_plan(log_audio=True, session_ceiling_seconds=6,
-                          connection_plans=[{"transcripts":["first"]},
+                          distinct_replies=True, connection_plans=[{"transcripts":["first"]},
                                             {"transcripts":["second"],"session_updated_hold":0.25},
                                             {"transcripts":["third"]}])
     rc, reply, _ = rig.listener("Begin")
@@ -111,9 +111,11 @@ def live_handover(rig, c):
          len(acks) >= 2 and len(commits) >= 2 and acks[1]["at"] < commits[0]["at"]
          and not any(x["event"] == "expired" for x in log),
          {"acks": acks, "sizes": [x["bytes"] for x in commits]})
+    replies = [x["text"] for x in log if x["event"] == "completed"]
+    c.ok("each session and piece has its own fixture reply",
+         len(replies) >= 2 and len(set(replies)) == len(replies), replies)
     c.ok("ordered session texts reach the desktop once", state == "gone" and
-         [x["text"] for x in desk_received(rig, "paste")] ==
-         [" ".join(x["text"] for x in log if x["event"] == "completed")], state)
+         [x["text"] for x in desk_received(rig, "paste")] == [" ".join(replies)], state)
     c.ok("both notices appear once", [a for a,b in said(rig)].count("rig: AlreadyRecording") == 1
          and [a for a,b in said(rig)].count("rig: RecordingLong") == 1, said(rig))
     settings(rig, c)

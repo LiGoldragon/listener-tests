@@ -139,21 +139,40 @@ def unreadable(rig, c):
     store = Path(R.STATE) / "listener.matrix"
     source = Path(R.require("LISTENER_RIG_LEGACY_FIXTURES"))
     data = (source / "v6" / "listener.matrix").read_bytes()
-    for name, content in (("not a database", b"not a Matrix store\n"),
-                          ("empty store", b""), ("truncated Matrix", data[:len(data) // 2])):
+    rig.start_translator()
+    rig.tune()
+    cases = (("not a database", b"not a Matrix store\n", False),
+             ("empty store", b"", False),
+             ("short header", data[:16], True),
+             ("half a Matrix", data[:len(data) // 2], True),
+             ("one byte short", data[:-1], True))
+    for name, content, truncated in cases:
         store.write_bytes(content)
+        inode = store.stat().st_ino
+        notice_count = len(rig.notify_log())
         nexus = subprocess.run([os.path.join(R.BIN, "listener-nexus")], cwd=R.STATE,
                                env=R.clean_env(), check=False, capture_output=True, text=True, timeout=15)
-        c.ok("%s: Nexus refuses before binding and leaves exactly the same bytes" % name,
-             nexus.returncode != 0 and bool(nexus.stderr) and
-             not any((Path(R.STATE) / s).exists() for s in R.NEXUS_SOCKETS)
-             and store.read_bytes() == content, nexus.stderr.strip())
+        c.ok("%s: Listener refuses rather than panics, before binding and without writing" % name,
+             nexus.returncode == (78 if truncated else 1) and bool(nexus.stderr)
+             and "panicked" not in nexus.stderr and "assertion failed" not in nexus.stderr
+             and not any((Path(R.STATE) / s).exists() for s in R.NEXUS_SOCKETS)
+             and store.stat().st_ino == inode and store.read_bytes() == content,
+             {"exit": nexus.returncode, "stderr": nexus.stderr.strip()})
+        if truncated:
+            c.ok("%s: startup error names the store, damage and recovery" % name,
+                 all(mark in nexus.stderr for mark in (str(store), "truncated", "complete backup")),
+                 nexus.stderr.strip())
+            notices = rig.notify_log()[notice_count:]
+            c.ok("%s: Translator shows the same advice once at the desktop" % name,
+                 len(notices) == 1 and "Listener did not start" in notices[0]["summary"]
+                 and all(mark in notices[0]["body"] for mark in
+                         (str(store), "truncated", "complete backup")), notices)
         (Path(R.STATE) / "configuration.datom").write_text(R.config_datom())
         create = subprocess.run([os.path.join(R.BIN, "listener-create")], cwd=R.STATE,
                                 env=R.clean_env(), check=False, capture_output=True, text=True, timeout=15)
         c.ok("%s: explicit create also refuses the existing store" % name,
-             create.returncode != 0 and "StoreAlreadyExists" in create.stderr
-             and store.read_bytes() == content, create.stderr.strip())
+             create.returncode == 1 and "StoreAlreadyExists" in create.stderr
+             and store.stat().st_ino == inode and store.read_bytes() == content, create.stderr.strip())
 
 
 SCENARIOS = {

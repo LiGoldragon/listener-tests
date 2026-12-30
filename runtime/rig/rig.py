@@ -527,6 +527,7 @@ def words(prefix="rig:", **sentences):
                  " { «%s AlreadyRecording» «%s already recording» }") % ((prefix,) * 4)
     if os.environ.get("LISTENER_RIG_AUDIT") == "1":
         base += " " + told("Suspect", ("EmptyPiece", "RepeatedPhrase"), "transcript") + " { 6 12 }"
+        base += " { «%s Listener did not start» «{store} is truncated. Restore a complete backup.» } 5" % prefix
     return "{ " + base + " }"
 
 

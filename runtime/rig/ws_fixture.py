@@ -150,6 +150,10 @@ def serve_client(c, addr, control, log, shared):
                     send(c, {"type":"conversation.item.input_audio_transcription.completed",
                              "item_id":"unrelated-item","transcript":"not these words"})
                 texts=plan.get("transcripts",["fixture live transcript"]); text=texts[idx%len(texts)]
+                if plan.get("distinct_replies"):
+                    # Timing can change the count of sessions. Never loop the
+                    # default words for every connection past the planned ones.
+                    text = f"{text} (session {plan_conn}, piece {idx + 1})"
                 done={"type":"conversation.item.input_audio_transcription.completed","item_id":item,"content_index":0,"transcript":text}
                 send(c,done); append(log,{"event":"completed","connection":conn,"item_id":item,"text":text})
     except TimeoutError:
