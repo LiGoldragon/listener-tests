@@ -505,6 +505,11 @@ BACKEND_CAUSES = KEY_CAUSES + (
     "ServiceClosed", "ResponseMalformed", "RuntimeUnbuilt", "NothingHeard") + UNOBSERVED
 CALL_CAUSES = ("Untuned", "Unstarted", "Stopped", "TextNotTakenWhole", "FailedTool", "ProcessSignal") + UNOBSERVED
 INTERRUPTION_CAUSES = ("MicrophoneLost", "Unwritable", "Gap")
+
+
+def parts():
+    """Whether the Listener under test is 5.3 or later: long sound in parts, and what waits is bounded."""
+    return os.environ.get("LISTENER_RIG_PARTS") == "1"
 DETAILED_CAUSES = ("Unstarted", "Stopped", "FailedTool", "ProcessSignal", "Network", "Service", "ServiceClosed",
                    "RuntimeUnbuilt")
 
@@ -521,7 +526,9 @@ def words(prefix="rig:", **sentences):
     base = "%s { «%s Copied» «%s copied» } %s %s %s" % (
         told("BackendFailed", BACKEND_CAUSES, "{backend}"), prefix, prefix,
         told("NotPasted", CALL_CAUSES, "paste"), told("NotCopied", CALL_CAUSES, "copy"),
-        told("RecordingInterrupted", INTERRUPTION_CAUSES, "recording"))
+        told("RecordingInterrupted", INTERRUPTION_CAUSES + (("DiskSlow",) if parts() else ()), "recording"))
+    if parts():
+        base += " { «%s SoundWaiting» «%s sound waiting» }" % (prefix, prefix)
     if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
         base += (" { «%s RecordingLong» «%s recording long {seconds}» }"
                  " { «%s AlreadyRecording» «%s already recording» }") % ((prefix,) * 4)

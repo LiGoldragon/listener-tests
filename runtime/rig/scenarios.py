@@ -171,6 +171,15 @@ def kept_audio(jid):
     return R.AUDIO + "/" + jid + ".opus"
 
 
+def same_sound(entry, jid):
+    """Whether the file the service was sent is the kept one, byte for byte; since 5.3 a part is a file of
+    its own, and it is the sound that is compared, sample for sample."""
+    sent = "%s/uploads/%04d.opus" % (R.FX, entry["n"])
+    if not R.parts():
+        return sha(sent) == sha(kept_audio(jid))
+    return F._pcm16k(sent) == F._pcm16k(kept_audio(jid))
+
+
 def opus_check(path):
     if not os.path.exists(path):
         return {"exists": False}
@@ -267,7 +276,7 @@ def s_happy_openai(rig, c):
          h.get("fields", {}).get("model") == "fixture-model" and h.get("fields", {}).get("language") == "en"
          and h.get("fields", {}).get("response_format") == "json"
          and h.get("fields", {}).get("prompt") == "Transcribe all words exactly as heard.", h.get("fields"))
-    c.ok("uploaded file is audio/ogg, byte-identical to the kept file", h.get("file_type") == "audio/ogg" and h.get("file_sha256") == kept.get("sha256"), (h.get("file_sha256"), kept.get("sha256")))
+    c.ok("uploaded file is audio/ogg, with the sound of the kept file", h.get("file_type") == "audio/ogg" and same_sound(h, r["job"]), (h.get("file_sha256"), kept.get("sha256")))
     c.ok("service heard the uploaded tones", h.get("heard_ids") == r["played"], h.get("heard_ids"))
     d = desk_received(rig, "paste")
     c.ok("focused delivery: paste sink received the exact text once", len(d) == 1 and d[0]["text"] == expected_text(r["played"]), [x.get("text") for x in d])
@@ -1338,8 +1347,8 @@ def s_audio_source_lost(rig, c):
     c.ok("the kept audio is a decodable Ogg Opus file and holds the utterance played before the loss",
          kept.get("exists") and kept.get("opusinfo_rc") == 0 and kept.get("ids") == [3], kept)
     heard = [h for h in replies(rig) if h.get("route") == "openai"]
-    c.ok("one transcription request, carrying the kept file, heard the utterance",
-         len(heard) == 1 and heard[0].get("heard_ids") == [3] and heard[0].get("file_sha256") == kept.get("sha256"),
+    c.ok("one transcription request, carrying the sound of the kept file, heard the utterance",
+         len(heard) == 1 and heard[0].get("heard_ids") == [3] and same_sound(heard[0], jid),
          heard)
     time.sleep(1.0)
     texts = [d["text"] for d in desk_received(rig, "paste")]
@@ -1571,9 +1580,11 @@ def s_nothing_heard(rig, c):
     c.ok("one request reached the backend, and its reply was an empty text",
          len(replies(rig)) == 1 and replies(rig)[0].get("text") == "" and replies(rig)[0].get("status") == 200,
          replies(rig))
-    failed = wait_notify(rig, "rig: BackendFailed")
-    c.ok("the failed try is notified as one that heard nothing",
-         [n.get("body") for n in failed] == ["rig: fixture NothingHeard"],
+    # Since 5.3 a file service is judged as a live one is: sound with speech in it, and no words, is a
+    # broken answer, and he is warned of it.
+    failed = wait_notify(rig, "rig: Suspect" if R.parts() else "rig: BackendFailed")
+    c.ok("he is told that nothing was heard",
+         [n.get("body") for n in failed] == ["rig: transcript EmptyPiece" if R.parts() else "rig: fixture NothingHeard"],
          [n.get("body") for n in failed])
     time.sleep(1.0)
     c.ok("nothing was pasted and nothing was copied", not desk_received(rig), rig.desk_log())
@@ -1581,8 +1592,9 @@ def s_nothing_heard(rig, c):
     c.ok("the audio stays kept for a retranscription", kept.get("exists") and kept.get("ids") == [3], kept.get("ids"))
     rig.set_http_plan(openai=[{"do": "empty"}])
     rc, out, err = rig.listener("Retranscribe." + a["job"], label="retranscribe-empty")
-    c.ok("Retranscribe answers Untranscribed with the backend's NothingHeard",
-         rc == 0 and answered(out, untranscribed(("fixture", "NothingHeard"))), (rc, out, err))
+    c.ok("Retranscribe answers that no text came, and why",
+         rc == 0 and answered(out, "Retranscribed.Suspect.{ None [ EmptyPiece ] }" if R.parts()
+                              else untranscribed(("fixture", "NothingHeard"))), (rc, out, err))
     st = wait_job_gone_or_failed(rig, a["job"])
     c.ok("the retranscribed job is Failed again, with nothing delivered",
          st == "Failed" and not desk_received(rig), {"state": st, "desk": rig.desk_log()})
@@ -1712,6 +1724,8 @@ SCENARIOS = {
 }
 
 SCENARIOS.update(recording_edges.SCENARIOS)
+# The scenarios that take longer than a quarter of an hour.
+SECONDS = {"long_live_hours": 10800, "long_live_hours_stall_5": 10800}
 if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
     import continuity
     sys.modules.setdefault("scenarios", sys.modules[__name__])
@@ -1719,6 +1733,9 @@ if os.environ.get("LISTENER_RIG_CONTINUITY") == "1":
 if os.environ.get("LISTENER_RIG_AUDIT") == "1":
     import audit_repair
     SCENARIOS.update(audit_repair.SCENARIOS)
+if os.environ.get("LISTENER_RIG_LONG") == "1":
+    import long_sound
+    SCENARIOS.update(long_sound.SCENARIOS)
 
 
 def run(name):
@@ -1726,7 +1743,7 @@ def run(name):
     env = dict(os.environ)
     env["LISTENER_RIG_SCENARIO"] = name
     t0 = time.time()
-    p = subprocess.run([R.PY, "-I", __file__, "--one", name], env=env, timeout=900)
+    p = subprocess.run([R.PY, "-I", __file__, "--one", name], env=env, timeout=SECONDS.get(name, 900))
     return {"scenario": name, "rc": p.returncode, "seconds": round(time.time() - t0, 1)}
 
 

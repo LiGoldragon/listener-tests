@@ -9,6 +9,11 @@ import time
 import rig as R
 
 
+def limits():
+    """What a store holds that nobody has set."""
+    return "{ Some.300 None Some.1500 }" if R.parts() else "{ None None None }"
+
+
 def settings(rig, c, pieces="None", notice="None", rotation="None"):
     shape = "{ %s %s %s }" % (pieces, notice, rotation)
     rc, reply, _ = rig.meta("SetContinuity." + shape)
@@ -19,8 +24,7 @@ def setup(rig, c, config):
     from scenarios import stack
     stack(rig, config)
     rc, reply, _ = rig.meta("ReadContinuity")
-    c.ok("new store has no extra cuts or imposed timer values",
-         rc == 0 and reply == "ContinuityRead.{ None None None }", reply)
+    c.ok("new store holds the limits it is made with", rc == 0 and reply == "ContinuityRead." + limits(), reply)
 
 
 def view(rig):
@@ -76,7 +80,8 @@ def live_handover(rig, c):
     from scenarios import (desk_received, said, wait_job_gone_or_failed,
                            wait_notify, wait_realtime)
     import audio_source as audio
-    setup(rig, c, R.config_datom(live=True))
+    # A pause of the disk longer than the stall would have the recording heard again.
+    setup(rig, c, R.config_datom(live=True, stall=60))
     settings(rig, c, notice="Some.1", rotation="Some.2")
     rig.set_realtime_plan(log_audio=True, session_ceiling_seconds=6,
                           distinct_replies=True, connection_plans=[{"transcripts":["first"]},
@@ -123,7 +128,7 @@ def live_handover(rig, c):
     initial_commits = len(commits)
     rc, reply, _ = rig.listener("Retranscribe." + jid)
     whole = wait_realtime(rig, "commit", count=initial_commits + 1)[initial_commits:]
-    c.ok("default retranscription is one commit, byte-for-byte equal to the live pieces",
+    c.ok("a retranscription without limits is one commit, byte-for-byte equal to the live pieces",
          rc == 0 and len(whole) == 1 and bool(commits) and commit_audio(whole) == commit_audio(commits),
          [x["bytes"] for x in whole])
 
@@ -159,14 +164,21 @@ def two_hours(rig, c):
             session_ceiling_bytes=2 * rate * 3650,
             connection_plans=[{"transcripts": words[i:i + per_session]}
                               for i in range(0, len(words), per_session)],
+            distinct_replies=R.parts(),
         )
         rc, reply, _ = rig.listener("Retranscribe." + jid, timeout=180)
         log = rig.realtime_log()[start:]
         commits = [row for row in log if row["event"] == "commit"]
         found = [row["bytes"] for row in commits]
+        # Since 5.3 a part ends in a pause at most half a minute before its limit.
+        cut = (len(found) >= len(expected) and sum(found) == size * 7200
+               and all(size * (expected[0] - 30) <= n <= size * expected[0] for n in found[:-1])
+               if R.parts() else found == [size * n for n in expected])
+        if R.parts():
+            words = [row["text"] for row in sorted((row for row in log if row["event"] == "completed"),
+                                                   key=lambda row: [int(n) for n in row["item_id"].split("-")[1:]])]
         c.ok("two hours decoded and sent without missing samples (%s piece limit)" % pieces,
-             rc == 0 and reply.startswith("Retranscribed.Handed.") and
-             found == [size * n for n in expected] and
+             rc == 0 and reply.startswith("Retranscribed.Handed.") and cut and
              not any(row["event"] == "expired" for row in log), found)
         c.ok("commit texts concatenate in service order", answered(reply, transcribed(" ".join(words))), reply)
 
@@ -184,7 +196,7 @@ def migrate_v7(rig, c):
          re.search(r"\{ \{ 00000000000000000000000000000001 \w+ \} 100 "
                    r"None Some\.«format seven text» Unavailable None \[ *\]", row), row)
     rc, reply, _ = rig.meta("ReadContinuity")
-    c.ok("migration starts with no optional limits", rc == 0 and reply == "ContinuityRead.{ None None None }", reply)
+    c.ok("migration starts with the limits of a new store", rc == 0 and reply == "ContinuityRead." + limits(), reply)
     restart_nexus(rig)
     reopened = view(rig)
     c.ok("migrated history survives a second open", reopened == row, reopened)

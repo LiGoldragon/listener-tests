@@ -1,5 +1,9 @@
 # Upgrades
 
+## 0.14.0 — Long sound, a slow disk, a broken answer
+
+`LISTENER_RIG_LONG=1` adds the scenarios of [long sound](runtime/README.md#long-sound-a-slow-disk-and-a-broken-answer), which run against Listener 5.2 and 5.3; for 5.3 set `LISTENER_RIG_PARTS=1` too, in every scenario. The sound says words that can be heard back, so a word lost, said twice or cut is counted. The played services can now refuse a request that is too large or too long and end a session at a given age. The pinned Rust oracles are unchanged.
+
 ## 0.13.4 — The continuity audit
 
 Add played regressions for partial-page audio, suspect transcripts, direct and separate format-5 and format-6 opens, and byte-preserving refusal of damaged stores. The pinned Rust oracles are unchanged.

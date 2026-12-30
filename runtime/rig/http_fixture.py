@@ -11,6 +11,8 @@ The uploaded bytes themselves are the thing under test (they must decode).
 Control:
   POST /__control/plan   JSON {"openai": [actions...]}
                         each request pops the next action; empty = ok
+  POST /__control/service   JSON {"bytes":N, "seconds":N, "ears":"words"}, what the service takes at
+                        most and how it hears: a longer file is refused, as the real one refuses it
   POST /__control/release   JSON {"gate": NAME}, release a request waiting at that gate
   GET  /__control/log   the request log so far (JSON lines as a JSON array)
 
@@ -43,6 +45,7 @@ KEY_FILE = os.path.join(STATE, "expected-key")
 
 lock = threading.Lock()
 plan = {"openai": []}
+service = {}
 counter = {"n": 0}
 gates = {}
 
@@ -64,6 +67,21 @@ def record(entry):
     with lock:
         with open(LOG, "a") as f:
             f.write(json.dumps(entry, sort_keys=True) + "\n")
+
+
+def refusal(audio):
+    """What the service says of a file larger or longer than it takes; None where it takes it."""
+    most = service.get("bytes")
+    if most and len(audio) > most:
+        return 413, "Maximum content size limit (%d) exceeded (%d bytes read)" % (most, len(audio))
+    most = service.get("seconds")
+    if most:
+        import word_audio
+        length = len(word_audio.pcm_of_bytes(audio)) / 2 / word_audio.RATE
+        if length > most:
+            return 400, ("audio duration %.1f seconds is longer than %d seconds which is the maximum "
+                         "for this model" % (length, most))
+    return None
 
 
 def next_number():
@@ -145,6 +163,11 @@ class Handler(BaseHTTPRequestHandler):
                 plan["openai"] = list(new.get("openai", []))
             self.send_json(200, {"planned": {k: len(v) for k, v in plan.items()}})
             return
+        if self.path == "/__control/service":
+            service.clear()
+            service.update(json.loads(body))
+            self.send_json(200, service)
+            return
         if self.path == "/__control/release":
             name = json.loads(body)["gate"]
             with lock:
@@ -214,6 +237,19 @@ class Handler(BaseHTTPRequestHandler):
             entry.update({"status": 200, "reply": "malformed"})
             record(entry)
             self.send_json(200, b"<html>not json</html>")
+            return
+        refused = refusal(audio)
+        if refused is not None:
+            entry.update({"status": refused[0], "reply": "refused", "why": refused[1]})
+            record(entry)
+            self.send_json(refused[0], {"error": {"message": refused[1], "type": "invalid_request_error"}})
+            return
+        if service.get("ears") == "words":
+            import word_audio
+            text = " ".join(word_audio.heard(word_audio.pcm_of_bytes(audio)))
+            entry.update({"status": 200, "reply": "ok", "text": text})
+            record(entry)
+            self.send_json(200, {"text": text})
             return
         ids, decode_error = decode_ids_from_bytes(audio, n)
         entry["heard_ids"] = ids

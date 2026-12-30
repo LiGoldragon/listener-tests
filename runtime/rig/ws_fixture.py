@@ -5,9 +5,10 @@ Control is a JSON file rewritten atomically by the driver. Every protocol event 
 recorded in JSONL, including decoded audio hashes, so scenarios judge what the
 real Listener translator sent rather than a fixture-side oracle.
 """
-import argparse, base64, hashlib, json, os, socket, struct, threading, time
+import argparse, base64, hashlib, json, os, socket, struct, sys, threading, time
 from http import HTTPStatus
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 def append(path, obj):
@@ -34,7 +35,9 @@ def frame(c):
     if n == 126: n=struct.unpack("!H",recv_exact(c,2))[0]
     elif n == 127: n=struct.unpack("!Q",recv_exact(c,8))[0]
     mask=recv_exact(c,4) if masked else b""; p=recv_exact(c,n)
-    if masked: p=bytes(v ^ mask[i%4] for i,v in enumerate(p))
+    if masked and n:
+        whole=int.from_bytes((mask*(n//4+1))[:n],"big")
+        p=(int.from_bytes(p,"big") ^ whole).to_bytes(n,"big")
     return op,p
 
 def send(c,obj,op=1):
@@ -42,6 +45,14 @@ def send(c,obj,op=1):
     h=bytes([0x80|op]); n=len(p)
     h += bytes([n]) if n<126 else (b"\x7e"+struct.pack("!H",n) if n<65536 else b"\x7f"+struct.pack("!Q",n))
     c.sendall(h+p)
+
+def expire(c, plan, log, conn, why):
+    """The session is over. A service that says so sends its error before it closes."""
+    append(log, {"event":"expired","connection":conn,"why":why})
+    if plan.get("session_expired"):
+        send(c, {"type":"error","error":{"type":"invalid_request_error","code":"session_expired",
+                                         "message":plan["session_expired"]}})
+        send(c, struct.pack("!H", 1001), 8)
 
 def serve_client(c, addr, control, log, shared):
     conn=None
@@ -120,7 +131,7 @@ def serve_client(c, addr, control, log, shared):
                 chunk=base64.b64decode(ev.get("audio","")); audio.extend(chunk)
                 session_bytes += len(chunk)
                 if session_bytes > plan.get("session_ceiling_bytes", float("inf")):
-                    append(log, {"event":"expired","connection":conn,"why":"sample ceiling"})
+                    expire(c, plan, log, conn, "sample ceiling")
                     return
                 append(log,{"event":"audio","connection":conn,"bytes":len(chunk),"sha256":hashlib.sha256(chunk).hexdigest()})
             elif typ=="input_audio_buffer.commit":
@@ -150,6 +161,9 @@ def serve_client(c, addr, control, log, shared):
                     send(c, {"type":"conversation.item.input_audio_transcription.completed",
                              "item_id":"unrelated-item","transcript":"not these words"})
                 texts=plan.get("transcripts",["fixture live transcript"]); text=texts[idx%len(texts)]
+                if plan.get("ears"):
+                    import word_audio
+                    text = " ".join(word_audio.heard(blob, plan["ears"]))
                 if plan.get("distinct_replies"):
                     # Timing can change the count of sessions. Never loop the
                     # default words for every connection past the planned ones.
@@ -157,7 +171,7 @@ def serve_client(c, addr, control, log, shared):
                 done={"type":"conversation.item.input_audio_transcription.completed","item_id":item,"content_index":0,"transcript":text}
                 send(c,done); append(log,{"event":"completed","connection":conn,"item_id":item,"text":text})
     except TimeoutError:
-        append(log,{"event":"expired","connection":conn,"why":"clock ceiling"})
+        expire(c, plan, log, conn, "clock ceiling")
     except (EOFError,ConnectionError,BrokenPipeError,ValueError,json.JSONDecodeError) as e:
         append(log,{"event":"disconnected","connection":conn,"error":type(e).__name__})
     finally:

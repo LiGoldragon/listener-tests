@@ -4,7 +4,7 @@ Independent tests of the Listener: what its memory keeps and answers (`tests/mem
 the kernel refuses (`tests/kernel_refusals.rs`), its two contracts as they are spelled and as they cross a socket
 (`tests/contracts.rs`), and runtime scenarios that run the built Listener binaries end to end (`runtime/`).
 
-Version 0.13.1 tests Listener 5.0.3. The Listener's memory and its matching three contracts
+The Rust tests of version 0.14.0 test Listener 5.0.4; its runtime scenarios, Listener 5.2 and 5.3. The Listener's memory and its matching three contracts
 (`listener-library` 0.13.1, `signal-listener` and `meta-signal-listener` 6.1.0) are pinned in [Cargo.toml](Cargo.toml).
 This repository has no local generator. [UPGRADES.md](UPGRADES.md) lists every version.
 

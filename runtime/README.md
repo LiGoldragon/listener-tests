@@ -139,6 +139,28 @@ Both formats must still contain the seeded `kept text`, `realtime` attempt with 
 and audio before the test. The audit binary creates v5 from its recorded layout, and v6 directly
 with the actual 1.9.0 memory implementation. The runner also tests text junk, empty and truncated stores.
 
+## Long sound, a slow disk and a broken answer
+
+Set `LISTENER_RIG_CONTINUITY=1`, `LISTENER_RIG_AUDIT=1` and `LISTENER_RIG_LONG=1`. For Listener 5.3 set `LISTENER_RIG_PARTS=1` as well: the words then have the notices of 5.3, and what 5.3 answers otherwise than 5.2 is expected of it. Without it the scenarios run against 5.2, and their failed checks are what 5.3 mends. They need `numpy` in the `PYTHON` given, and `ffmpeg` with libopus.
+
+The sound is made of words that can be heard back (`rig/word_audio.py`): each is a row of tones that spells its number, as long as a word is spoken, with pauses between sentences. The played services hear them in the bytes or samples they are sent, and answer with them. The words said and the words of the text are compared one by one: a lost, a doubled and a cut word are each counted.
+
+| Scenario | Proves |
+| --- | --- |
+| `long_file_service` | One and three hours of kept sound through a file service that refuses more than 25 MB or 1500 seconds in one request |
+| `long_session_service` | The same through a live service that takes no more than 60 minutes of sound in one session |
+| `long_live` | Three minutes recorded live, with sessions that end 100 seconds after they began |
+| `long_live_hours` | 1 h 49 min recorded live, with sessions that end after 60 minutes; only with `LISTENER_RIG_HOURS=1` |
+| `long_live_hours_stall_5` | The same with a `Stall` of 5 seconds, which a pause of the disk can outlast |
+| `slow_disk_recovers` | The disk takes nothing for a while: it is told, the recording goes on and the text is whole |
+| `slow_disk_bound` | The disk takes nothing, up to the bound: the recording ends, it is told, and all until then is kept and heard |
+| `slow_disk_killed` | The Nexus is killed while sound waits: it was told before |
+| `broken_answer`, `broken_file_answer` | An empty and a repeating answer of the first service: the next is asked and its text is given; where none is better, the first is, with its notice |
+| `quiet_recording` | A recording in which nothing is to be heard: every service is asked, nothing is pasted |
+| `upgrade_from_5_2` | A store of 5.2 opens in 5.3 with its jobs, texts and settings; only with `LISTENER_RIG_PARTS=1`, and `LISTENER_RIG_OLDER_BIN` is the `bin` of 5.2 |
+
+The disk is made slow by the `LD_PRELOAD` interposer of the recording edges, in the Nexus's environment alone.
+
 ## Isolation
 
 Sockets live in a fresh directory of mode 0700 under `LISTENER_RIG_SOCK_ROOT`, named `lr-*`, and
