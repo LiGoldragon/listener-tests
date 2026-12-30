@@ -120,7 +120,9 @@ def heard(pcm, rate=RATE):
 
 
 def pcm_of(path, given=None):
-    decoded = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-f", "s16le", "-ac", "1",
+    """The samples of an Opus file, by libopus, as a service has them: the decoder that is ffmpeg's own blurs
+    a few words in ten thousand."""
+    decoded = subprocess.run(["ffmpeg", "-v", "error", "-c:a", "libopus", "-i", path, "-f", "s16le", "-ac", "1",
                               "-ar", str(RATE), "-"], input=given or b"", capture_output=True)
     if decoded.returncode:
         raise RuntimeError("ffmpeg could not read %s: %s" % (path, decoded.stderr.decode(errors="replace")))
